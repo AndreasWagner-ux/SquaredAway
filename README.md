@@ -2,7 +2,7 @@
 
 A small reminder bar for **WoW Forever**. It shows at a glance whether you are ready for the next fight, and what would be good to have at your current level.
 
-> Early version (alpha). Made for hunters: on other classes only the shopping list is available. Other classes will follow.
+> Early version (alpha). Hunters use the icon bar described below. All other classes use the new arc display (see "All other classes: the arc"). The hunter moves to the arc in a later version.
 
 ## What it checks
 
@@ -17,6 +17,8 @@ A small reminder bar for **WoW Forever**. It shows at a glance whether you are r
 
 **Aspect reminder (hunters):** while no aspect is active, a flashing "No aspect active!" appears in the middle of the screen, in and out of combat, until you choose one. It stays away while you are dead or on a flight path, and before you have learned your first aspect. Switch it off in the settings or with `/sqa hide aspect`.
 
+**Pet passive reminder (hunters):** in a dungeon or raid, a flashing "Set your pet to Passive!" appears below the aspect reminder while your pet is not on Passive, so it cannot pull by mistake. It only shows out of combat. Switch it off in the settings or with `/sqa hide petpassive`.
+
 **Ammo:** the icon shows how many arrows or bullets you carry and how full your quiver or ammo pouch is. Hover it for the ammo you use, its damage per second, and better ammo for your level. At a vendor that sells ammo for your weapon, the icon shows **+N**: left-click it to buy the best ammo the vendor has for your level, enough to fill the free quiver slots (whole stacks, never more than your gold allows). If the vendor only has weaker ammo than the ammo you shoot, a window explains it and lets you buy it anyway, so you do not run out in the wild. Without a quiver the icon turns yellow and switches every 2 seconds between the count and "No quiver"; two stacks in your bags then count as full. `/sqa ammo 4` carries 4 stacks instead, `/sqa ammo 0` fills the quiver again.
 
 Agility scrolls and elixirs are not part of the stat buffs icon: they share the agility icon with agility elixirs, because the two do not stack.
@@ -29,6 +31,26 @@ Hover over an icon to see the best food, kit or elixir/scroll for your level and
 
 The icons hide in combat. Squared Away never buys or uses anything by itself. The only purchase happens when you left-click the ammo icon at a vendor.
 
+## All other classes: the arc
+
+On every class except the hunter, Squared Away draws arcs around your character (from 7 to 5 o'clock, open at the bottom) with icons along them. It also works in combat: icons turn grey but stay clickable, and timers keep counting from the moment you cast.
+
+| Where | Icons |
+|---|---|
+| 9 o'clock and up | Weapon (sharpening stone or weightstone with minutes, weapon skill such as "23/50" at the top while it is below the cap), food, armor kits, stat buffs, hearthstone |
+| 7 o'clock and up | Class and race abilities: Battle Shout (warrior), Elune's Light (night elf) |
+| 5 o'clock and up | Emergency items: bandage, healing potion |
+| Paladin | Seal, aura and blessing arcs with their icons |
+
+- **Thin border:** green = active or ready, red = missing or on cooldown.
+- **Click an icon** to use it: food, armor kit, stat buff item, stone, hearthstone, bandage (on yourself), healing potion, Battle Shout, Elune's Light. Food and stat buffs use the item you used last, otherwise the best one in your bags.
+- **Stat weights per class:** food, scrolls and elixirs are ranked by what your class needs (for example Strength, Stamina and Agility for a warrior). The stat buff icon checks four stats per class. Buffs from other players count too (Fortitude as Stamina, Divine Spirit as Spirit, Arcane Intellect as Intellect).
+- **Bandage and healing potion:** shown only when you carry one. The number is how many you have; after use the red number counts down "Recently Bandaged" (60 seconds) or the potion cooldown (2 minutes), also in combat.
+- **Weapon skill:** read from the game (current and maximum, 5 x your level).
+- **Move a single icon:** shift + drag. `/sqa bogen symbol` puts all icons back.
+- **Arc commands:** `/sqa bogen` (or `/sqa arc`) with move, size, up/down/left/right, alpha, warning, symbol, reset. `/sqa bogen fertigkeit` shows what the game reports for your weapon skill.
+- **Settings:** right-click the minimap button. Switches for every icon, the warning in the middle of the screen, the minimap button and the shopping list.
+
 ## Shopping list
 
 The shopping list shows what to buy at the auction house for your level: the best food, agility elixir or scroll, one item per stat buff, armor kits for slots that need one, and a sharpening stone if that icon is on. Everything in your bags that is as good as the best item for your level is subtracted, whichever item it is (for example an agility scroll instead of an elixir with the same agility). Set how many of each you want to carry in the list window.
@@ -37,7 +59,7 @@ At a mailbox, **Fill mail** puts the recipient (saved), a subject and the list i
 
 The list is saved for your whole account. Log in with your auction house character on the same account: the list opens by itself at the auction house and at the mailbox, and `/sqa` opens it. On characters that are not hunters, the shopping list is the only thing Squared Away shows.
 
-Open it with the Shopping list button in the settings or `/sqa shop`.
+Open it with the Shopping list button in the settings or `/sqa shop`. If you do not want it to open by itself at the mailbox and the auction house, switch "Open the shopping list at mailbox and auction house" off in the settings (saved for your whole account).
 
 **Sell:** below the shopping list, Squared Away lists buff items in your bags that you no longer need: food, elixirs, scrolls, stones and armor kits weaker than what you should use at your level, and items that are of no use to a hunter (marked "no use"). Sell them at a vendor or the auction house. With a vendor open, the "Sell all at vendor" button sells everything on the sell list after a confirmation that shows the total. Items without a vendor price stay in your bags for the auction house. At a vendor the list opens by itself when there is something to sell.
 

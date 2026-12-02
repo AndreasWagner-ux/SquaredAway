@@ -1,0 +1,3227 @@
+-- Squared Away: arcs (from SiegelBogen)
+-- Merge step 2: every class except the hunter uses the arcs; hunters keep
+-- the icon strip in Core.lua until step 3.
+-- Drei Bögen um den Charakter, von 7 Uhr über 12 Uhr bis 5 Uhr, unten offen:
+--   außen: Siegel-Bogen, läuft mit der Restzeit des Siegels ab, Zahl unten in der Lücke
+--   Mitte: Aura-Bogen, blau wenn deine Aura aktiv ist, rot wenn keine
+--   innen: Segen-Bogen, läuft über die Dauer des Segens ab
+-- Dazu Symbole für Aura, Siegel, Segen, Waffe (Gewichtsstein), Essen,
+-- Rüstungssets und Werte-Buffs.
+-- Im Kampf sind Buffs gesperrt. Darum zählt das Addon dort selbst mit, ab dem
+-- Moment, in dem du einen Zauber wirkst, und prüft außerhalb des Kampfes
+-- gegen die echten Buffs nach.
+
+local ADDON, ns = ...
+
+-- Hunters keep the old icon strip for now (merge step 3 brings the arcs)
+if select(2, UnitClass("player")) == "HUNTER" then return end
+
+-- While the old SiegelBogen addon is still on, the arcs stay off here
+-- (only its settings are copied once), so nothing shows twice.
+local aus = false
+
+local SIEGEL_DAUER = 30 -- bis die echte Dauer einmal gesehen wurde
+local siegelDauer
+local PUNKTE = 48
+local START_WINKEL = 240 -- 7 Uhr
+local BOGEN_WINKEL = 300 -- bis 5 Uhr
+
+local db
+local siegelEnde, siegelName, siegelSpell, siegelIcon
+local SIEGEL_BILD = "Interface\\Icons\\Ability_ThunderBolt"
+local auraAktiv, auraSpell, auraIcon
+local segenEnde, segenDauer, segenName, segenSpell, segenIcon
+local SEGEN_DAUER = 3600
+-- Siegel, Aura und Segen nur beim Paladin
+local istPaladin = select(2, UnitClass("player")) == "PALADIN"
+local nachUrteilPruefen = false
+
+local function Print(m)
+	DEFAULT_CHAT_FRAME:AddMessage("|cff7fd4ffSquared Away:|r " .. m)
+end
+
+local function Test(m)
+	if db and db.test then DEFAULT_CHAT_FRAME:AddMessage("|cff999999[Test] " .. m .. "|r") end
+end
+
+local function Geheim(v)
+	return issecretvalue and issecretvalue(v) or false
+end
+
+-- Deckkraft der Bögen (10 bis 100 Prozent, /sqa bogen deckkraft)
+local function A(wert)
+	return wert * ((db and db.deckkraft or 100) / 100)
+end
+
+local function ImKampf()
+	return InCombatLockdown() or UnitAffectingCombat("player")
+end
+
+local function SpellName(id)
+	if C_Spell and C_Spell.GetSpellName then
+		local ok, n = pcall(C_Spell.GetSpellName, id)
+		if ok then return n end
+	end
+	if GetSpellInfo then
+		local ok, n = pcall(GetSpellInfo, id)
+		if ok then return n end
+	end
+end
+
+---------------------------------------------------------------------------
+-- Gewichtssteine (stumpfe Waffen) und Wetzsteine (scharfe Waffen)
+-- Daten aus SquaredAway / ForeverDB: { Art, Mindeststufe, Gegenstandsstufe }
+---------------------------------------------------------------------------
+local STEINE = {
+	[3239] = { "blunt", 1, 5 },   -- Rauer Gewichtsstein
+	[3240] = { "blunt", 5, 15 },  -- Grober Gewichtsstein
+	[3241] = { "blunt", 15, 25 }, -- Schwerer Gewichtsstein
+	[7965] = { "blunt", 25, 35 }, -- Robuster Gewichtsstein
+	[12643] = { "blunt", 35, 45 }, -- Verdichteter Gewichtsstein
+	[2862] = { "sharp", 1, 5 },
+	[287978] = { "sharp", 1, 5 },
+	[2863] = { "sharp", 5, 15 },
+	[2871] = { "sharp", 15, 25 },
+	[7964] = { "sharp", 25, 35 },
+	[12404] = { "sharp", 35, 45 },
+	[18262] = { "sharp", 50, 60 },
+	[287980] = { "sharp", 1, 60 },
+}
+local STEIN_BILD = {
+	blunt = "Interface\\Icons\\INV_Stone_WeightStone_01",
+	sharp = "Interface\\Icons\\INV_Stone_SharpeningStone_01",
+}
+local steinEnde, steinItem
+local steinZauber = {}
+
+local GetItemInfoInstantFn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+local GetItemCountFn = (C_Item and C_Item.GetItemCount) or GetItemCount
+local GetItemIconFn = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
+local GetItemSpellFn = (C_Item and C_Item.GetItemSpell) or GetItemSpell
+
+local function ItemName(id)
+	if C_Item and C_Item.GetItemNameByID then
+		local n = C_Item.GetItemNameByID(id)
+		if n then return n end
+	end
+	if GetItemInfo then
+		local n = GetItemInfo(id)
+		if n then return n end
+	end
+	-- Name noch nicht geladen: beim Spiel anfordern, beim nächsten Mal ist er da
+	if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+end
+
+-- "blunt" (Streitkolben, Hammer, Stab), "sharp" (Schwert, Axt, Dolch, Stangenwaffe) oder nil
+local function Schneide()
+	local id = GetInventoryItemID("player", 16)
+	if not id or not GetItemInfoInstantFn then return nil end
+	local _, _, _, _, _, classID, subID = GetItemInfoInstantFn(id)
+	if classID ~= 2 then return nil end
+	if subID == 4 or subID == 5 or subID == 10 then return "blunt" end
+	if subID == 0 or subID == 1 or subID == 6 or subID == 7 or subID == 8 or subID == 15 then return "sharp" end
+end
+
+-- Waffenfertigkeit der Waffe in der Haupthand: Name, Wert, Höchstwert (oder nil).
+-- Gelesen aus der Fertigkeitenliste des Spiels (Höchstwert = 5 x Stufe).
+local FERTIGKEIT_NAMEN = {
+	[0] = { "axes", "one-handed axes", "äxte", "einhandäxte" },
+	[1] = { "two-handed axes", "zweihandäxte" },
+	[4] = { "maces", "one-handed maces", "streitkolben", "einhandstreitkolben" },
+	[5] = { "two-handed maces", "zweihandstreitkolben" },
+	[6] = { "polearms", "stangenwaffen" },
+	[7] = { "swords", "one-handed swords", "schwerter", "einhandschwerter" },
+	[8] = { "two-handed swords", "zweihandschwerter" },
+	[10] = { "staves", "stäbe" },
+	[13] = { "unarmed", "waffenlos", "faustwaffen", "fist weapons" }, -- Faustwaffen steigern "Waffenlos"
+	[15] = { "daggers", "dolche" },
+}
+-- Forever: skill line IDs per weapon subclass (C_SkillInfo.GetSkillLineInfoByID)
+local FERTIGKEIT_LINIE = {
+	[0] = 44, [1] = 172, [4] = 54, [5] = 160, [6] = 229, [7] = 43, [8] = 55,
+	[10] = 136, [13] = 162, [15] = 173,
+}
+-- reads one skill line; Forever returns several values, newer clients a table
+local function LinieLesen(linie)
+	if not (C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID) then return nil end
+	local ok, a, b, c = pcall(C_SkillInfo.GetSkillLineInfoByID, linie)
+	if not ok or a == nil or Geheim(a) then return nil end
+	if type(a) == "table" then
+		local rang = a.skillRank or a.rank
+		local max = a.skillMaxRank or a.maxRank
+		if type(rang) == "number" and type(max) == "number" then
+			return { name = a.skillName or a.name or "", rang = rang, max = max }
+		end
+		return nil
+	end
+	if type(b) == "number" and type(c) == "number" then
+		return { name = tostring(a), rang = b, max = c }
+	end
+end
+
+local fertigkeitCache, fertigkeitZeit = nil, 0
+local function WaffenFertigkeit()
+	if GetTime() - fertigkeitZeit < 1 then return fertigkeitCache end
+	fertigkeitZeit = GetTime()
+	fertigkeitCache = nil
+	local id = GetInventoryItemID("player", 16)
+	if not id or not GetItemInfoInstantFn then return nil end
+	local _, _, _, _, _, classID, subID = GetItemInfoInstantFn(id)
+	if classID ~= 2 then return nil end
+	-- Forever way: by skill line ID
+	local linie = FERTIGKEIT_LINIE[subID]
+	if linie then
+		fertigkeitCache = LinieLesen(linie)
+		if fertigkeitCache then return fertigkeitCache end
+	end
+	-- old Classic way: by name in the skill list
+	local namen = FERTIGKEIT_NAMEN[subID]
+	if not namen or not GetNumSkillLines or not GetSkillLineInfo then return nil end
+	local ok, n = pcall(GetNumSkillLines)
+	if not ok or not n or Geheim(n) then return nil end
+	for i = 1, n do
+		local ok2, name, header, _, rang, temp, mod, max = pcall(GetSkillLineInfo, i)
+		if ok2 and name and not header and not Geheim(name) and type(rang) == "number" and type(max) == "number" then
+			local l = name:lower()
+			for _, w in ipairs(namen) do
+				if l == w then
+					fertigkeitCache = { name = name, rang = rang + (tonumber(temp) or 0), max = max }
+					return fertigkeitCache
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function SteinBesser(a, b)
+	if not b then return true end
+	local da, dbb = STEINE[a], STEINE[b]
+	if da[2] ~= dbb[2] then return da[2] > dbb[2] end
+	return da[3] > dbb[3]
+end
+
+-- bester Stein für die Waffe: zuerst einer, den du dabei hast, sonst der beste für deine Stufe
+local function BesterStein(art)
+	local stufe = UnitLevel("player") or 1
+	local dabei, irgendeiner
+	for id, d in pairs(STEINE) do
+		if d[1] == art and d[2] <= stufe then
+			if SteinBesser(id, irgendeiner) then irgendeiner = id end
+			if (GetItemCountFn(id) or 0) > 0 and SteinBesser(id, dabei) then dabei = id end
+		end
+	end
+	return dabei or irgendeiner, irgendeiner
+end
+
+-- welcher Stein gehört zu diesem Zauber (Benutzen eines Steins)?
+local function SteinZuZauber(spellID)
+	if steinZauber[spellID] then return steinZauber[spellID] end
+	if not GetItemSpellFn then return nil end
+	for id in pairs(STEINE) do
+		local ok, _, sid = pcall(GetItemSpellFn, id)
+		if ok and sid and not Geheim(sid) then steinZauber[sid] = id end
+	end
+	return steinZauber[spellID]
+end
+
+-- "siegel", "aura", "urteil" oder nil
+local function Art(name)
+	if type(name) ~= "string" or Geheim(name) then return nil end
+	local l = name:lower()
+	if l:find("siegel", 1, true) or l:find("seal", 1, true) then return "siegel" end
+	if l:find("richturteil", 1, true) or l:find("judgement", 1, true) then return "urteil" end
+	if l:find("segen", 1, true) or l:find("blessing", 1, true) then return "segen" end
+	if l:find("aura", 1, true) then return "aura" end
+end
+
+-- Buffs lesen, nur wenn das Spiel es erlaubt; sonst nil ("weiß nicht")
+local function BuffsLesen()
+	if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
+	if C_Secrets and C_Secrets.ShouldAurasBeSecret then
+		local ok, geheim = pcall(C_Secrets.ShouldAurasBeSecret)
+		if ok and geheim then return nil end
+	end
+	local liste = {}
+	for i = 1, 40 do
+		local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+		if not ok then return nil end
+		if not a then break end
+		if Geheim(a.name) or Geheim(a.expirationTime) or Geheim(a.spellId) or Geheim(a.icon) or Geheim(a.duration) then return nil end
+		-- von dir selbst gewirkt? (unbekannt zählt als ja)
+		local vonMir = true
+		if not Geheim(a.sourceUnit) and not Geheim(a.isFromPlayerOrPlayerPet) then
+			if a.sourceUnit ~= nil then
+				vonMir = (a.sourceUnit == "player")
+			elseif a.isFromPlayerOrPlayerPet ~= nil then
+				vonMir = a.isFromPlayerOrPlayerPet and true or false
+			end
+		end
+		liste[#liste + 1] = { name = a.name, ende = a.expirationTime, dauer = a.duration, spell = a.spellId, icon = a.icon, vonMir = vonMir,
+			instanz = not Geheim(a.auraInstanceID) and a.auraInstanceID or nil, index = i }
+	end
+	return liste
+end
+
+---------------------------------------------------------------------------
+-- Anzeige
+---------------------------------------------------------------------------
+local f = CreateFrame("Frame", "SquaredAwayArcFrame", UIParent)
+f:SetSize(1, 1)
+f:SetFrameStrata("MEDIUM")
+f:SetMovable(true)
+f:Hide()
+
+local function Bogen(radius, dicke)
+	local punkte = {}
+	local laenge = (2 * math.pi * radius) * (BOGEN_WINKEL / 360) / PUNKTE
+	for i = 1, PUNKTE do
+		local t = f:CreateTexture(nil, "ARTWORK")
+		t:SetTexture("Interface\\Buttons\\WHITE8x8")
+		t:SetSize(laenge + 1, dicke)
+		punkte[i] = t
+	end
+	return punkte
+end
+
+local function BogenSetzen(punkte, radius)
+	local laenge = (2 * math.pi * radius) * (BOGEN_WINKEL / 360) / PUNKTE
+	for i, t in ipairs(punkte) do
+		t:SetWidth(laenge + 1)
+		local w = math.rad(START_WINKEL - BOGEN_WINKEL * (i - 1) / (PUNKTE - 1))
+		t:ClearAllPoints()
+		t:SetPoint("CENTER", f, "CENTER", math.cos(w) * radius, math.sin(w) * radius)
+		if t.SetRotation then pcall(t.SetRotation, t, w + math.pi / 2) end
+	end
+end
+
+local siegelBogen = Bogen(160, 7)
+local auraBogen = Bogen(146, 4)
+local segenBogen = Bogen(132, 4)
+
+local zahl = f:CreateFontString(nil, "OVERLAY")
+zahl:SetFont(STANDARD_TEXT_FONT, 22, "OUTLINE")
+
+-- Warnung in der Bildschirmmitte, wie die Aspekt-Erinnerung beim Jäger
+local warnung = CreateFrame("Frame", nil, UIParent)
+warnung:SetSize(400, 60)
+warnung:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
+warnung:SetFrameStrata("HIGH")
+local warnText = warnung:CreateFontString(nil, "OVERLAY")
+warnText:SetFont(STANDARD_TEXT_FONT, 24, "OUTLINE")
+warnText:SetPoint("CENTER")
+warnText:SetTextColor(1, 0.25, 0.25)
+warnung:Hide()
+
+-- fehlt etwas, das wir schon einmal gesehen haben? (nicht tot, nicht im Flug)
+local buffsGeprueft = false -- erst warnen, wenn die Buffs nach dem Einloggen einmal gelesen wurden
+local function Fehlt(aktiv, kennt)
+	if aktiv or not kennt or not db or db.warnung == false or not buffsGeprueft then return false end
+	if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return false end
+	if UnitOnTaxi and UnitOnTaxi("player") then return false end
+	return true
+end
+
+local Layout -- weiter unten gesetzt, der Griff braucht es schon hier
+
+-- Symbole (Aura bei 7:30, Segen rechts darunter): Tooltip beim Drüberfahren,
+-- mit gedrückter Umschalttaste verschiebbar
+local function Symbol(globalName, keyX, keyY, tooltip)
+	local k = CreateFrame("Button", globalName, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	k:SetSize(34, 34)
+	k.bild = k:CreateTexture(nil, "ARTWORK")
+	k.bild:SetAllPoints()
+	k.bild:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	-- Rahmen wie bei den Aktionsleisten
+	k.rahmen = k:CreateTexture(nil, "OVERLAY", nil, -1)
+	k.rahmen:SetTexture("Interface\\Buttons\\UI-Quickslot2")
+	k.rahmen:SetSize(34 * 64 / 36, 34 * 64 / 36)
+	k.rahmen:SetPoint("CENTER", k, "CENTER", 0, 0)
+	-- Aufhellen beim Drüberfahren, wie bei den Aktionsleisten
+	local hell = k:CreateTexture(nil, "HIGHLIGHT")
+	hell:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
+	hell:SetBlendMode("ADD")
+	hell:SetAllPoints()
+	-- Zahlen wie beim Jäger: dunkler Streifen unten im Symbol, Schrift mit Umrandung
+	local streifen = k:CreateTexture(nil, "ARTWORK", nil, 2)
+	streifen:SetTexture("Interface\\Buttons\\WHITE8x8")
+	streifen:SetVertexColor(0, 0, 0, 0.7)
+	streifen:SetPoint("BOTTOMLEFT", k, "BOTTOMLEFT", 0, 0)
+	streifen:SetPoint("BOTTOMRIGHT", k, "BOTTOMRIGHT", 0, 0)
+	streifen:SetHeight(14)
+	streifen:Hide()
+	k.text = k:CreateFontString(nil, "OVERLAY", nil, 2)
+	k.text:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
+	k.text:SetPoint("CENTER", streifen, "CENTER", 0, 0)
+	-- Streifen nur zeigen, wenn eine Zahl da ist
+	local setText = k.text.SetText
+	k.text.SetText = function(self, t)
+		setText(self, t)
+		if t and t ~= "" then streifen:Show() else streifen:Hide() end
+	end
+	k:RegisterForDrag("LeftButton")
+	k:SetMovable(true)
+	k:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		tooltip()
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine("Umschalt + ziehen: Symbol verschieben", 0.6, 0.6, 0.6)
+		GameTooltip:Show()
+	end)
+	k:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	k:SetScript("OnDragStart", function(self)
+		if IsShiftKeyDown() or (db and db.ziehen) then
+			self.ziehtGerade = true
+			self:StartMoving()
+		end
+	end)
+	k:SetScript("OnDragStop", function(self)
+		if not self.ziehtGerade then return end
+		self.ziehtGerade = false
+		self:StopMovingOrSizing()
+		if self.SetUserPlaced then pcall(self.SetUserPlaced, self, false) end
+		local bx, by = self:GetCenter()
+		local fx, fy = f:GetCenter()
+		db[keyX], db[keyY] = math.floor(bx - fx + 0.5), math.floor(by - fy + 0.5)
+		Layout()
+	end)
+	return k
+end
+
+-- Thin 1px border around an icon: green = active, red = missing
+local RAND_GRUEN, RAND_ROT = { 0.15, 0.9, 0.2 }, { 0.95, 0.1, 0.1 }
+local function RandFarbe(k, gut)
+	if not k.duennRand then
+		k.duennRand = {}
+		for i = 1, 4 do
+			local t = k:CreateTexture(nil, "OVERLAY", nil, 3)
+			t:SetTexture("Interface\\Buttons\\WHITE8x8")
+			k.duennRand[i] = t
+		end
+		local r, D = k.duennRand, 1
+		r[1]:SetPoint("TOPLEFT", k, "TOPLEFT", -D, D); r[1]:SetPoint("TOPRIGHT", k, "TOPRIGHT", D, D); r[1]:SetHeight(D)
+		r[2]:SetPoint("BOTTOMLEFT", k, "BOTTOMLEFT", -D, -D); r[2]:SetPoint("BOTTOMRIGHT", k, "BOTTOMRIGHT", D, -D); r[2]:SetHeight(D)
+		r[3]:SetPoint("TOPLEFT", k, "TOPLEFT", -D, D); r[3]:SetPoint("BOTTOMLEFT", k, "BOTTOMLEFT", -D, -D); r[3]:SetWidth(D)
+		r[4]:SetPoint("TOPRIGHT", k, "TOPRIGHT", D, D); r[4]:SetPoint("BOTTOMRIGHT", k, "BOTTOMRIGHT", D, -D); r[4]:SetWidth(D)
+	end
+	local c = gut and RAND_GRUEN or RAND_ROT
+	for _, t in ipairs(k.duennRand) do t:SetVertexColor(c[1], c[2], c[3], 1) end
+end
+
+local function ZauberTooltip(spell, name, ersatz)
+	local ok = false
+	if name and spell and GameTooltip.SetSpellByID then
+		ok = pcall(GameTooltip.SetSpellByID, GameTooltip, spell)
+	end
+	if not ok then
+		GameTooltip:ClearLines()
+		if name then GameTooltip:AddLine(name, 1, 1, 1) else GameTooltip:AddLine(ersatz, 1, 0.3, 0.3) end
+	end
+end
+
+local function RestText(sek)
+	if sek >= 60 then return math.ceil(sek / 60) .. " Min." end
+	return math.ceil(sek) .. " Sek."
+end
+
+local auraKnopf = Symbol("SquaredAwayArcAuraSymbol", "iconX", "iconY", function()
+	ZauberTooltip(auraSpell, auraAktiv, "Keine Aura aktiv")
+end)
+local auraBild = auraKnopf.bild
+
+local siegelKnopf = Symbol("SquaredAwayArcSiegelSymbol", "siegelX", "siegelY", function()
+	local laeuft = siegelEnde and siegelEnde > GetTime()
+	ZauberTooltip(siegelSpell, laeuft and siegelName or nil, "Kein Siegel aktiv")
+	if laeuft then
+		GameTooltip:AddLine("Noch " .. RestText(siegelEnde - GetTime()), 0.94, 0.62, 0.15)
+	end
+end)
+
+local steinKnopf = Symbol("SquaredAwayArcSteinSymbol", "steinX", "steinY", function()
+	local art = Schneide()
+	local wort = art == "sharp" and "Wetzstein" or "Gewichtsstein"
+	local laeuft = steinEnde and steinEnde > GetTime()
+	-- zuerst der normale Tooltip deiner Waffe
+	local ok = GetInventoryItemID("player", 16) and pcall(GameTooltip.SetInventoryItem, GameTooltip, "player", 16)
+	if not ok then GameTooltip:ClearLines() else GameTooltip:AddLine(" ") end
+	local fk = WaffenFertigkeit()
+	if fk then
+		local voll = fk.rang >= fk.max
+		GameTooltip:AddDoubleLine("Waffenfertigkeit " .. fk.name, fk.rang .. " / " .. fk.max,
+			1, 1, 1, voll and 0.4 or 0.95, voll and 0.85 or 0.8, voll and 0.4 or 0.2)
+		if not voll then
+			GameTooltip:AddLine("Steigt im Kampf mit dieser Waffe, am besten an Gegnern knapp unter deiner Stufe.", 0.7, 0.7, 0.7, true)
+		end
+		GameTooltip:AddLine(" ")
+	end
+	if laeuft then
+		GameTooltip:AddLine((steinItem and ItemName(steinItem)) or (wort .. " auf der Waffe"), 1, 1, 1)
+		GameTooltip:AddLine("Noch " .. RestText(steinEnde - GetTime()), 0.4, 0.85, 0.4)
+	elseif art then
+		GameTooltip:AddLine("Kein " .. wort .. " auf der Waffe", 1, 0.3, 0.3)
+	else
+		GameTooltip:AddLine("Keine Nahkampfwaffe in der Haupthand", 1, 0.3, 0.3)
+	end
+	if art then
+		local _, bester = BesterStein(art)
+		if bester then
+			local n = GetItemCountFn(bester) or 0
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("Bester für deine Stufe:", 0.8, 0.8, 0.8)
+			if n > 0 then
+				GameTooltip:AddLine((ItemName(bester) or ("Gegenstand " .. bester)) .. "  (du hast " .. n .. ")", 0.4, 0.85, 0.4)
+			else
+				GameTooltip:AddLine((ItemName(bester) or ("Gegenstand " .. bester)) .. "  (nicht in der Tasche)", 1, 0.6, 0.3)
+			end
+			if laeuft and steinItem and STEINE[steinItem] and steinItem ~= bester and SteinBesser(bester, steinItem) then
+				GameTooltip:AddLine("Auf der Waffe ist ein schwächerer Stein.", 1, 0.82, 0)
+			end
+		end
+	end
+end)
+
+-- Waffenfertigkeit oben auf dem Waffen-Symbol, nur solange sie nicht voll ist
+do
+	local streifen = steinKnopf:CreateTexture(nil, "ARTWORK", nil, 2)
+	streifen:SetTexture("Interface\\Buttons\\WHITE8x8")
+	streifen:SetVertexColor(0, 0, 0, 0.7)
+	streifen:SetPoint("TOPLEFT", steinKnopf, "TOPLEFT", 0, 0)
+	streifen:SetPoint("TOPRIGHT", steinKnopf, "TOPRIGHT", 0, 0)
+	streifen:SetHeight(13)
+	streifen:Hide()
+	local text = steinKnopf:CreateFontString(nil, "OVERLAY", nil, 2)
+	text:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+	text:SetPoint("CENTER", streifen, "CENTER", 0, 0)
+	text:SetTextColor(0.95, 0.8, 0.2)
+	steinKnopf.fertigkeit = function(fk)
+		if fk and fk.rang < fk.max then
+			text:SetText(fk.rang .. "/" .. fk.max)
+			streifen:Show()
+		else
+			text:SetText("")
+			streifen:Hide()
+		end
+	end
+end
+
+local segenKnopf = Symbol("SquaredAwayArcSegenSymbol", "segenX", "segenY", function()
+	ZauberTooltip(segenSpell, segenName, "Kein Segen auf dir")
+	if segenEnde and segenEnde > GetTime() then
+		GameTooltip:AddLine("Noch " .. RestText(segenEnde - GetTime()), 0.4, 0.85, 0.4)
+	end
+end)
+
+---------------------------------------------------------------------------
+-- Vorrat: Essen, Rüstungssets, Werte-Buffs, ab 9 Uhr hinter der Waffe
+-- Gegenstandsdaten aus ItemData.lua (ForeverDB, wie in SquaredAway)
+---------------------------------------------------------------------------
+local Vorrat = {}
+do
+	local ITEMS = ns.ITEMS or {}
+	local KLASSE = select(2, UnitClass("player"))
+
+	-- Stat weights per class (how much one point is worth). Used to rank food,
+	-- scrolls and elixirs. ap = attack power, crit = per percent, spell = spell
+	-- power / healing, mp5 = mana every 5 seconds, armor per point.
+	local GEWICHTE = {
+		WARRIOR = { strength = 3, stamina = 2, agility = 2, armor = 0.1, ap = 1.5, crit = 20 },
+		PALADIN = { strength = 3, stamina = 2, intellect = 2, spirit = 1, agility = 1, armor = 0.1, ap = 1.5, crit = 15, spell = 1, mp5 = 3 },
+		HUNTER  = { agility = 3, stamina = 2, intellect = 1, armor = 0.1, ap = 1.5, crit = 20 },
+		ROGUE   = { agility = 3, stamina = 2, strength = 1, armor = 0.1, ap = 1.5, crit = 20 },
+		MAGE    = { intellect = 3, stamina = 2, spirit = 2, armor = 0.05, crit = 15, spell = 2, mp5 = 3 },
+		PRIEST  = { intellect = 3, spirit = 3, stamina = 2, armor = 0.05, crit = 10, spell = 2, mp5 = 3 },
+		WARLOCK = { intellect = 2, stamina = 3, spirit = 2, armor = 0.05, crit = 10, spell = 2, mp5 = 2 },
+		DRUID   = { intellect = 2, strength = 2, agility = 2, stamina = 2, spirit = 2, armor = 0.1, ap = 1, crit = 15, spell = 1.5, mp5 = 3 },
+		SHAMAN  = { intellect = 3, strength = 2, stamina = 2, agility = 1, spirit = 1, armor = 0.1, ap = 1, crit = 15, spell = 1.5, mp5 = 3 },
+	}
+	local GEWICHT = GEWICHTE[KLASSE] or GEWICHTE.WARRIOR
+	Vorrat.GEWICHT = GEWICHT
+
+	local WERT_NAMEN = {
+		armor = "Rüstung", strength = "Stärke", agility = "Beweglichkeit",
+		stamina = "Ausdauer", intellect = "Intelligenz", spirit = "Willenskraft",
+	}
+	-- buffs from other players that cover a stat (all ranks share the name)
+	local ABGEDECKT = {
+		intellect = { 1459, 23028 },  -- Arkane Intelligenz / Arkane Brillanz
+		stamina = { 1243, 21562 },    -- Machtwort: Seelenstärke / Gebet der Seelenstärke
+		spirit = { 14752, 27681 },    -- Göttlicher Willen / Gebet der Willenskraft
+	}
+	-- the four stats the stat buff icon checks, per class
+	local WERTE_JE_KLASSE = {
+		WARRIOR = { "strength", "stamina", "agility", "armor" },
+		PALADIN = { "strength", "stamina", "intellect", "armor" },
+		HUNTER  = { "agility", "stamina", "intellect", "armor" },
+		ROGUE   = { "agility", "strength", "stamina", "armor" },
+		MAGE    = { "intellect", "spirit", "stamina", "armor" },
+		PRIEST  = { "intellect", "spirit", "stamina", "armor" },
+		WARLOCK = { "intellect", "stamina", "spirit", "armor" },
+		DRUID   = { "intellect", "strength", "agility", "stamina" },
+		SHAMAN  = { "intellect", "strength", "stamina", "armor" },
+	}
+	local WERTE = {}
+	for _, key in ipairs(WERTE_JE_KLASSE[KLASSE] or WERTE_JE_KLASSE.WARRIOR) do
+		WERTE[#WERTE + 1] = { key = key, name = WERT_NAMEN[key], abgedeckt = ABGEDECKT[key] }
+	end
+	local KIT_PLAETZE = { { 5, "Brust" }, { 7, "Beine" }, { 10, "Hände" }, { 8, "Füße" } }
+	local BILD_ESSEN = "Interface\\Icons\\INV_Misc_Food_14"
+	local BILD_SET = "Interface\\Icons\\INV_Misc_ArmorKit_17"
+	local BILD_WERTE = "Interface\\Icons\\INV_Scroll_02"
+
+	-- Zauber eines Elixiers oder einer Rolle -> welche Werte es gibt
+	local zauberWerte = {}
+	for _, d in pairs(ITEMS) do
+		if d.spell then
+			if d.kind == "scroll" and d.stats then
+				zauberWerte[d.spell] = d.stats
+			elseif d.kind == "boost" then
+				zauberWerte[d.spell] = { agility = d.amount or 1 }
+			end
+		end
+	end
+
+	local satt          -- { ende, icon, name, spell, instanz, index, item } wenn satt
+	local letzteBuffs = {}  -- Zauber-IDs der Buffs beim letzten Lesen
+	local vorherBuffs = {}  -- Buffs direkt vor dem Essen
+	local gegessenUm        -- GetTime() beim letzten Essen
+	local benutzt           -- { id, um, art = "essen" | "wert" } letzter benutzter Gegenstand
+	local werte = {}    -- key -> { name, ende, instanz, index }
+	local BuffZeilen    -- weiter unten gesetzt
+	local EssenWerteZeile -- weiter unten gesetzt
+
+	-- Wörter in Buff-Beschreibungen -> Wert (für neu gelernte Elixiere und Rollen)
+	local WERT_WOERTER = {
+		armor = { "rüstung", "armor" },
+		strength = { "stärke", "strength" },
+		intellect = { "intelligenz", "intellect" },
+		agility = { "beweglichkeit", "agility" },
+		stamina = { "ausdauer", "stamina" },
+		spirit = { "willenskraft", "spirit" },
+	}
+	local function WerteAusText(text)
+		local st, gefunden = {}, false
+		text = text:lower()
+		for key, woerter in pairs(WERT_WOERTER) do
+			for _, w in ipairs(woerter) do
+				local p = text:find(w, 1, true)
+				if p then
+					-- Zahl kurz danach ("Stärke um 8") oder kurz davor ("+8 Stärke")
+					local n = tonumber(text:sub(p, p + 30):match("(%d+)"))
+						or tonumber(text:sub(math.max(1, p - 12), p):match("(%d+)%D*$"))
+					st[key] = n or 1
+					gefunden = true
+					break
+				end
+			end
+		end
+		return gefunden and st or nil
+	end
+
+	local function Rest(ende)
+		if not ende or ende == 0 then return nil end
+		return ende - GetTime()
+	end
+
+	-- aus der Buff-Liste (nur außerhalb des Kampfes lesbar)
+	function Vorrat.Buffs(liste)
+		satt = nil
+		werte = {}
+		local abgedeckt = {}
+		for _, w in ipairs(WERTE) do
+			for _, sid in ipairs(w.abgedeckt or {}) do
+				local n = SpellName(sid)
+				if n and not Geheim(n) then abgedeckt[n] = w.key end
+			end
+		end
+		-- Neuer langer Buff kurz nach dem Essen = Essens-Buff (z. B. Erfahrung + Stärke).
+		-- Wird gemerkt, damit er später sofort erkannt wird.
+		local jetzt = {}
+		for _, a in ipairs(liste) do if a.spell then jetzt[a.spell] = true end end
+		if db and benutzt and benutzt.art == "wert" and GetTime() - benutzt.um < 30 then
+			for _, a in ipairs(liste) do
+				if a.spell and a.vonMir and not vorherBuffs[a.spell] and (a.dauer or 0) >= 300
+					and not Art(a.name) and not zauberWerte[a.spell] then
+					local zeilen = BuffZeilen and BuffZeilen(a) or {}
+					local st = WerteAusText(table.concat(zeilen, " "))
+					if st then
+						db.wertBuffs = db.wertBuffs or {}
+						db.wertItems = db.wertItems or {}
+						db.wertBuffs[a.spell] = st
+						db.wertItems[benutzt.id] = st
+					end
+				end
+			end
+		end
+		-- Only right after eating: the last thing used must be food, not a scroll
+		-- or elixir (a scroll taken just after eating is not a food buff).
+		if db and gegessenUm and GetTime() - gegessenUm < 60 and db.letztesEssen
+			and benutzt and benutzt.art == "essen" then
+			for _, a in ipairs(liste) do
+				if a.spell and a.vonMir and not vorherBuffs[a.spell] and (a.dauer or 0) >= 300
+					and not Art(a.name) and not zauberWerte[a.spell]
+					and not (db.wertZauber and db.wertZauber[a.spell]) then
+					db.essenBuffs = db.essenBuffs or {}
+					db.essenBuffs[a.spell] = db.letztesEssen
+				end
+			end
+		end
+		letzteBuffs = jetzt
+		for _, a in ipairs(liste) do
+			local l = type(a.name) == "string" and a.name:lower() or ""
+			local gelernt = db and db.essenBuffs and a.spell and db.essenBuffs[a.spell]
+			if l == "satt" or l == "well fed" or a.spell == 19705 or a.icon == 136000 or gelernt then
+				if not satt or gelernt then
+					satt = { ende = a.ende, icon = a.icon, name = a.name, spell = a.spell,
+						instanz = a.instanz, index = a.index, item = gelernt or nil }
+				end
+			end
+			local st = a.spell and (zauberWerte[a.spell] or (db and db.wertBuffs and db.wertBuffs[a.spell]))
+			if st then
+				for k in pairs(st) do
+					if not werte[k] then werte[k] = { name = a.name, ende = a.ende, instanz = a.instanz, index = a.index } end
+				end
+			end
+			local k = a.name and abgedeckt[a.name]
+			if k and not werte[k] then werte[k] = { name = a.name, ende = a.ende, instanz = a.instanz, index = a.index } end
+		end
+	end
+
+	-- bester Gegenstand: (dabei, irgendeiner) nach Wertung
+	local function Bester(filter, wertung)
+		local stufe = UnitLevel("player") or 1
+		local dabei, irgend, dw, iw
+		for id, d in pairs(ITEMS) do
+			if (d.lvl or 0) <= stufe and filter(d) then
+				local w = wertung(d, id)
+				if w and w > 0 then
+					if not irgend or w > iw then irgend, iw = id, w end
+					if (GetItemCountFn(id) or 0) > 0 and (not dabei or w > dw) then dabei, dw = id, w end
+				end
+			end
+		end
+		return dabei, irgend
+	end
+
+	-- Food: read the Well Fed part of the tooltip, find which stats it gives
+	-- and how much, then rank it with the class weights (GEWICHT).
+	local essenInfo = {}  -- itemID -> { buff = true/false, wert = Zahl, stats = {} }
+	local essenWarte = {} -- itemID -> GetTime() of the last try (tooltip not loaded yet)
+	local scanTip
+	local ESSEN_WOERTER = {
+		strength = { "stärke", "strength" },
+		agility = { "beweglichkeit", "agility" },
+		stamina = { "ausdauer", "stamina" },
+		intellect = { "intelligenz", "intellect" },
+		spirit = { "willenskraft", "spirit" },
+		armor = { "rüstung", "armor" },
+		ap = { "angriffskraft", "attack power" },
+		crit = { "kritische", "critical" },
+		spell = { "zauberschaden", "spell damage", "zaubermacht", "spell power", "heilung", "healing" },
+		mp5 = { "mana alle 5", "mana every 5", "mana per 5" },
+	}
+	local function Enthaelt(text, liste)
+		for _, w in ipairs(liste) do if text:find(w, 1, true) then return true end end
+		return false
+	end
+
+	-- stats of the Well Fed part, e.g. { stamina = 6, spirit = 6 }
+	local function EssenWerte(text)
+		local teil = text:match("well fed(.*)") or text:match("%f[%a]satt%f[%A](.*)")
+			or text:match("benutzen:(.*)") or text:match("use:(.*)") or text
+		teil = teil:match('^([^"]*)') or teil -- no flavour text in quotes
+		-- first number that is not a duration ("15 Min.", "30 sec")
+		local menge, prozent
+		local pos = 1
+		while true do
+			local s, e, zahl = teil:find("(%d+)", pos)
+			if not s then break end
+			local danach = teil:sub(e + 1, e + 8)
+			if not (danach:match("^%s*min") or danach:match("^%s*sek") or danach:match("^%s*sec")
+				or danach:match("^%s*std") or danach:match("^%s*stunde") or danach:match("^%s*hour")) then
+				menge = tonumber(zahl)
+				prozent = danach:match("^%s*%%") and true or false
+				break
+			end
+			pos = e + 1
+		end
+		local st = {}
+		if menge then
+			for key, woerter in pairs(ESSEN_WOERTER) do
+				if Enthaelt(teil, woerter) then st[key] = menge end
+			end
+			if prozent and Enthaelt(teil, { "erfahrung", "experience" }) then st.xp = menge end
+		end
+		return st
+	end
+
+	local function EssenWert(st)
+		local w = 0
+		for key, menge in pairs(st) do
+			if key == "xp" then w = w + menge * 2
+			else w = w + menge * (GEWICHT[key] or 0) end
+		end
+		return w
+	end
+
+	local function EssenLesen(id)
+		if essenInfo[id] then return essenInfo[id] end
+		local d = ITEMS[id]
+		-- tooltip not loaded yet: try again in a few seconds
+		if essenWarte[id] and GetTime() - essenWarte[id] < 5 then
+			if d and d.kind == "food" then return { buff = true, wert = 0, vorlaeufig = true } end
+			return nil
+		end
+		if not scanTip then
+			scanTip = CreateFrame("GameTooltip", "SquaredAwayArcScanTip", nil, "GameTooltipTemplate")
+		end
+		scanTip:SetOwner(WorldFrame, "ANCHOR_NONE")
+		scanTip:ClearLines()
+		local ok = pcall(scanTip.SetHyperlink, scanTip, "item:" .. id)
+		local teile = {}
+		if ok then
+			for i = 2, scanTip:NumLines() do
+				local fs = _G["SquaredAwayArcScanTipTextLeft" .. i]
+				local t = fs and fs:GetText()
+				if t and not Geheim(t) and t ~= "" then teile[#teile + 1] = t end
+			end
+		end
+		if #teile == 0 then
+			essenWarte[id] = GetTime()
+			if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+			if d and d.kind == "food" then return { buff = true, wert = 0, vorlaeufig = true } end
+			return nil
+		end
+		local text = table.concat(teile, " "):lower()
+		local buff = (d and d.kind == "food") or Enthaelt(text, { "satt", "well fed", "erfahrung", "experience" })
+		local st = buff and EssenWerte(text) or {}
+		local wert = EssenWert(st)
+		if next(st) then buff = true end
+		essenInfo[id] = { buff = buff, wert = wert, stats = st }
+		return essenInfo[id]
+	end
+	Vorrat.EssenLesen = EssenLesen
+
+	-- ranking: value for your class first, minimum level only as a tie breaker
+	local function EssenRang(id, minL)
+		local info = EssenLesen(id)
+		if not info or not info.buff then return nil end
+		return info.wert * 100 + (minL or 0)
+	end
+
+	-- best food from the database for your level and class (for the suggestion)
+	local function BestesEssen()
+		return Bester(function(d) return d.kind == "food" end,
+			function(d, id)
+				local info = EssenLesen(id)
+				if not info or info.vorlaeufig or info.wert <= 0 then return nil end
+				return info.wert * 100 + (d.lvl or 0)
+			end)
+	end
+	local function TaschenIDs()
+		local ids = {}
+		local numSlots = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
+		local itemID = (C_Container and C_Container.GetContainerItemID) or GetContainerItemID
+		if not numSlots or not itemID then return ids end
+		for bag = 0, 4 do
+			for slot = 1, numSlots(bag) or 0 do
+				local id = itemID(bag, slot)
+				if id and not Geheim(id) then ids[id] = true end
+			end
+		end
+		return ids
+	end
+
+	-- bestes Buff-Essen, das du dabei hast; sonst das zuletzt gegessene
+	local function TaschenEssen()
+		local stufe = UnitLevel("player") or 1
+		local best, bestWert
+		for id in pairs(TaschenIDs()) do
+			local _, _, _, _, _, classID, subID = GetItemInfoInstantFn(id)
+			if classID == 0 and subID == 5 then
+				local minL = (ITEMS[id] and ITEMS[id].lvl)
+					or select(5, (C_Item and C_Item.GetItemInfo or GetItemInfo)(id)) or 0
+				if minL <= stufe then
+					local w = EssenRang(id, minL)
+					if w and (not best or w > bestWert) then best, bestWert = id, w end
+				end
+			end
+		end
+		if not best and db and db.letztesEssen and (GetItemCountFn(db.letztesEssen) or 0) > 0 then
+			best = db.letztesEssen
+		end
+		return best
+	end
+
+	-- nach einem Zauber: war es Essen aus der Tasche? Dann merken.
+	function Vorrat.Gegessen(spellID)
+		if not db or not GetItemSpellFn then return end
+		for id in pairs(TaschenIDs()) do
+			local _, _, _, _, _, classID, subID = GetItemInfoInstantFn(id)
+			-- 5 Essen, 2 Elixier, 3 Fläschchen, 4 Rolle
+			if classID == 0 and (subID == 5 or subID == 2 or subID == 3 or subID == 4) then
+				local _, sid = GetItemSpellFn(id)
+				if sid and sid == spellID then
+					vorherBuffs = {}
+					for k in pairs(letzteBuffs) do vorherBuffs[k] = true end
+					if subID == 5 then
+						db.letztesEssen = id
+						gegessenUm = GetTime()
+						benutzt = { id = id, um = GetTime(), art = "essen" }
+					else
+						benutzt = { id = id, um = GetTime(), art = "wert" }
+						-- this spell belongs to a scroll / elixir, never to food
+						db.wertZauber = db.wertZauber or {}
+						db.wertZauber[sid] = true
+						if db.essenBuffs then db.essenBuffs[sid] = nil end
+						-- remembered, so a click uses it again next time
+						db.letzteWerte = db.letzteWerte or {}
+						db.letzteWerte[id] = time()
+					end
+					return
+				end
+			end
+		end
+	end
+
+	-- Beschreibung eines Buffs auf dir (Zeilen unter dem Namen)
+	BuffZeilen = function(b)
+		if not scanTip then
+			scanTip = CreateFrame("GameTooltip", "SquaredAwayArcScanTip", nil, "GameTooltipTemplate")
+		end
+		scanTip:SetOwner(WorldFrame, "ANCHOR_NONE")
+		scanTip:ClearLines()
+		local ok = false
+		if b.instanz and scanTip.SetUnitBuffByAuraInstanceID then
+			ok = pcall(scanTip.SetUnitBuffByAuraInstanceID, scanTip, "player", b.instanz)
+		end
+		if not ok and b.index and scanTip.SetUnitBuff then
+			ok = pcall(scanTip.SetUnitBuff, scanTip, "player", b.index)
+		end
+		local zeilen = {}
+		if not ok then return zeilen end
+		for i = 2, scanTip:NumLines() do
+			local fs = _G["SquaredAwayArcScanTipTextLeft" .. i]
+			local t = fs and fs:GetText()
+			if t and not Geheim(t) and t ~= "" then zeilen[#zeilen + 1] = t end
+		end
+		return zeilen
+	end
+
+	-- Text der Verzauberung (z. B. Rüstungsset) auf einem angelegten Teil
+	local function Verzauberung(slot)
+		local Typ = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.ItemEnchantmentPermanent
+		if C_TooltipInfo and C_TooltipInfo.GetInventoryItem and Typ then
+			local ok, data = pcall(C_TooltipInfo.GetInventoryItem, "player", slot)
+			if ok and data and data.lines then
+				for _, l in ipairs(data.lines) do
+					if l.type == Typ and l.leftText and not Geheim(l.leftText) then return l.leftText end
+				end
+			end
+		end
+		if not scanTip then
+			scanTip = CreateFrame("GameTooltip", "SquaredAwayArcScanTip", nil, "GameTooltipTemplate")
+		end
+		scanTip:SetOwner(WorldFrame, "ANCHOR_NONE")
+		scanTip:ClearLines()
+		if not pcall(scanTip.SetInventoryItem, scanTip, "player", slot) then return nil end
+		for i = 2, scanTip:NumLines() do
+			local fs = _G["SquaredAwayArcScanTipTextLeft" .. i]
+			local t = fs and fs:GetText()
+			if t and not Geheim(t) then
+				local r, g, b = fs:GetTextColor()
+				-- grüne Zeile der Form "Name (+16 Rüstung)"
+				if g > 0.9 and r < 0.3 and b < 0.3 and t:find("%(%+?%-?%d") then return t end
+			end
+		end
+	end
+
+	local function BesterWert(key)
+		return Bester(function(d)
+			return (d.kind == "scroll" and d.stats and d.stats[key]) or (key == "agility" and d.kind == "boost")
+		end, function(d)
+			if d.kind == "boost" then return d.amount or 1 end
+			return d.stats[key]
+		end)
+	end
+
+	-- How much of a stat an item gives (ForeverDB or learned)
+	local function WertMenge(id, key)
+		local d = ITEMS[id]
+		if d then
+			if d.kind == "boost" then return key == "agility" and (d.amount or 1) or 0 end
+			return d.stats and d.stats[key] or 0
+		end
+		local st = db and db.wertItems and db.wertItems[id]
+		return st and st[key] or 0
+	end
+
+	-- wie BesterWert, aber auch selbst gelernte Elixiere und Rollen aus der Tasche
+	local function BesterWertAlle(key)
+		local dabei, bestes = BesterWert(key)
+		local function Menge(id)
+			local d = ITEMS[id]
+			if d then
+				if d.kind == "boost" then return d.amount or 1 end
+				return d.stats and d.stats[key] or 0
+			end
+			local st = db and db.wertItems and db.wertItems[id]
+			return st and st[key] or 0
+		end
+		if db and db.wertItems then
+			for id, st in pairs(db.wertItems) do
+				if st[key] and (GetItemCountFn(id) or 0) > 0 and (not dabei or Menge(id) > Menge(dabei)) then
+					dabei = id
+				end
+			end
+		end
+		return dabei, bestes
+	end
+
+	local function BestesSet(itemLevel)
+		return Bester(function(d)
+			return d.kind == "kit" and not d.caster and (d.minIlvl or 0) <= (itemLevel or 0)
+		end, function(d) return (d.armor or 0) * 100 + (d.lvl or 0) + 1 end)
+	end
+
+	local function SetStatus()
+		local hat, gesamt, plaetze = 0, 0, {}
+		for _, p in ipairs(KIT_PLAETZE) do
+			local ok, link = pcall(GetInventoryItemLink, "player", p[1])
+			if ok and link and not Geheim(link) then
+				gesamt = gesamt + 1
+				local ench = tonumber(link:match("item:%-?%d+:(%-?%d*)")) or 0
+				if ench > 0 then hat = hat + 1 end
+				plaetze[#plaetze + 1] = { name = p[2], link = link, drauf = ench > 0, slot = p[1] }
+			end
+		end
+		return hat, gesamt, plaetze
+	end
+
+	local function Zeile(id)
+		local n = GetItemCountFn(id) or 0
+		local name = ItemName(id) or ("Gegenstand " .. id)
+		if n > 0 then
+			GameTooltip:AddLine("  " .. name .. "  (du hast " .. n .. ")", 0.4, 0.85, 0.4)
+		else
+			GameTooltip:AddLine("  " .. name .. "  (nicht in der Tasche)", 1, 0.6, 0.3)
+		end
+	end
+
+	-- what a food gives, e.g. "Stärke 6, Ausdauer 6" (useless stats greyed out)
+	local EXTRA_NAMEN = { ap = "Angriffskraft", crit = "Krit", spell = "Zaubermacht", mp5 = "Mana/5 Sek.", xp = "Erfahrung" }
+	local REIHENFOLGE = { "strength", "agility", "stamina", "intellect", "spirit", "armor", "ap", "crit", "spell", "mp5", "xp" }
+	function EssenWerteZeile(id)
+		local info = EssenLesen(id)
+		if not info or not info.stats or not next(info.stats) then return end
+		local teile = {}
+		for _, key in ipairs(REIHENFOLGE) do
+			local m = info.stats[key]
+			if m then
+				local name = WERT_NAMEN[key] or EXTRA_NAMEN[key] or key
+				local txt = (key == "crit" or key == "xp") and (name .. " " .. m .. "%") or (name .. " " .. m)
+				if key ~= "xp" and (GEWICHT[key] or 0) <= 0 then txt = "|cff808080" .. txt .. "|r" end
+				teile[#teile + 1] = txt
+			end
+		end
+		GameTooltip:AddLine("    " .. table.concat(teile, ", "), 0.75, 0.75, 0.75, true)
+	end
+
+	-- Symbole
+	local essen = Symbol("SquaredAwayArcEssenSymbol", "essenX", "essenY", function()
+		GameTooltip:ClearLines()
+		local r = satt and Rest(satt.ende)
+		if satt and (not r or r > 0) then
+			GameTooltip:AddLine("Buff: " .. (satt.name or "Satt"), 0.4, 0.85, 0.4)
+			for _, z in ipairs(BuffZeilen(satt)) do
+				GameTooltip:AddLine(z, 1, 1, 1, true)
+			end
+			if r then GameTooltip:AddLine("Noch " .. RestText(r), 0.4, 0.85, 0.4) end
+			local item = satt.item or (db and db.letztesEssen)
+			if item then
+				GameTooltip:AddLine("Gegessen: " .. (ItemName(item) or ("Gegenstand " .. item)), 0.8, 0.8, 0.8)
+			end
+		else
+			GameTooltip:AddLine("Kein Essens-Buff", 1, 0.3, 0.3)
+			if db and db.letztesEssen then
+				GameTooltip:AddLine("Zuletzt gegessen: " .. (ItemName(db.letztesEssen) or ("Gegenstand " .. db.letztesEssen)), 0.8, 0.8, 0.8)
+			end
+		end
+		local tasche = TaschenEssen()
+		if tasche then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("Dein bestes Essen in der Tasche:", 0.8, 0.8, 0.8)
+			Zeile(tasche)
+			EssenWerteZeile(tasche)
+		end
+		local _, bestes = BestesEssen()
+		if bestes and bestes ~= tasche then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("Gutes Essen für deine Stufe und Klasse:", 0.8, 0.8, 0.8)
+			Zeile(bestes)
+			EssenWerteZeile(bestes)
+		end
+	end)
+
+	local set = Symbol("SquaredAwayArcSetSymbol", "setX", "setY", function()
+		GameTooltip:ClearLines()
+		local hat, gesamt, plaetze = SetStatus()
+		GameTooltip:AddLine("Rüstungssets: " .. hat .. " von " .. gesamt, hat == gesamt and 0.4 or 1, hat == gesamt and 0.85 or 0.6, hat == gesamt and 0.4 or 0.3)
+		for _, p in ipairs(plaetze) do
+			if p.drauf then
+				GameTooltip:AddDoubleLine("  " .. p.name, Verzauberung(p.slot) or "verstärkt", 1, 1, 1, 0.4, 0.85, 0.4)
+			else
+				local ilvl = select(4, (C_Item and C_Item.GetItemInfo or GetItemInfo)(p.link))
+				local dabei, bestes = BestesSet(ilvl)
+				local id = dabei or bestes
+				GameTooltip:AddDoubleLine("  " .. p.name, id and (ItemName(id) or ("Gegenstand " .. id)) or "fehlt", 1, 1, 1, 1, 0.3, 0.3)
+			end
+		end
+		if gesamt == 0 then GameTooltip:AddLine("Keine Rüstung an Brust, Beinen, Händen oder Füßen.", 0.7, 0.7, 0.7) end
+	end)
+
+	-- Ruhestein: grüner Rand, wenn bereit; roter Rand und Minuten bei Abklingzeit
+	local RUHESTEIN = 6948
+	local function RuhesteinCD()
+		local fn = (C_Container and C_Container.GetItemCooldown) or (C_Item and C_Item.GetItemCooldown) or GetItemCooldown
+		if not fn then return 0 end
+		local ok, start, dauer = pcall(fn, RUHESTEIN)
+		if not ok or Geheim(start) or Geheim(dauer) or not start or not dauer or dauer <= 1.5 then return 0 end
+		return math.max(0, start + dauer - GetTime())
+	end
+	local heim = Symbol("SquaredAwayArcRuhesteinSymbol", "heimX", "heimY", function()
+		GameTooltip:ClearLines()
+		pcall(GameTooltip.SetItemByID, GameTooltip, RUHESTEIN)
+		local ort = GetBindLocation and GetBindLocation()
+		if ort and not Geheim(ort) then GameTooltip:AddLine("Ziel: " .. ort, 1, 0.82, 0) end
+		local rest = RuhesteinCD()
+		if rest > 0 then
+			GameTooltip:AddLine("Abklingzeit: noch " .. RestText(rest), 1, 0.3, 0.3)
+		else
+			GameTooltip:AddLine("Bereit", 0.4, 0.85, 0.4)
+		end
+	end)
+
+	-- Verbände (Erste Hilfe): bester Verband in der Tasche, Anzahl, und die
+	-- Sperre "Kürzlich bandagiert" (60 Sek.). Klick legt ihn dir selbst an.
+	-- Bekannte Verbände, schwach nach stark (Heilung)
+	local VERBAENDE = {
+		[1251] = 66,    -- Leinenverband
+		[2581] = 114,   -- Schwerer Leinenverband
+		[3530] = 161,   -- Wollverband
+		[3531] = 301,   -- Schwerer Wollverband
+		[6450] = 400,   -- Seidenverband
+		[6451] = 640,   -- Schwerer Seidenverband
+		[8544] = 800,   -- Magiestoffverband
+		[8545] = 1104,  -- Schwerer Magiestoffverband
+		[14529] = 1360, -- Runenstoffverband
+		[14530] = 2000, -- Schwerer Runenstoffverband
+	}
+	local KUERZLICH_BANDAGIERT = 11196
+	local BILD_VERBAND = "Interface\\Icons\\INV_Misc_Bandage_15"
+	local verbandHeilung = {} -- unknown bandages: itemID -> heal from the tooltip (false = not a heal)
+	local verbandZauber = {}  -- spell of a bandage -> true
+	local sperreEnde = 0      -- own timer, also works in combat
+
+	local function VerbandHeilung(id)
+		if VERBAENDE[id] then return VERBAENDE[id] end
+		if verbandHeilung[id] ~= nil then return verbandHeilung[id] or nil end
+		if not scanTip then
+			scanTip = CreateFrame("GameTooltip", "SquaredAwayArcScanTip", nil, "GameTooltipTemplate")
+		end
+		scanTip:SetOwner(WorldFrame, "ANCHOR_NONE")
+		scanTip:ClearLines()
+		if not pcall(scanTip.SetHyperlink, scanTip, "item:" .. id) then return nil end
+		local teile = {}
+		for i = 2, scanTip:NumLines() do
+			local fs = _G["SquaredAwayArcScanTipTextLeft" .. i]
+			local t = fs and fs:GetText()
+			if t and not Geheim(t) then teile[#teile + 1] = t end
+		end
+		if #teile == 0 then return nil end
+		local text = table.concat(teile, " "):lower()
+		local n = tonumber(text:match("heals (%d+)") or text:match("heilt (%d+)")
+			or text:match("heilt.-(%d+)") or text:match("heals.-(%d+)"))
+		verbandHeilung[id] = n or false
+		return n
+	end
+
+	local function Benutzbar(id)
+		local fn = (C_Item and C_Item.IsUsableItem) or IsUsableItem
+		if not fn then return true end
+		local ok, usable = pcall(fn, id)
+		if not ok or Geheim(usable) then return true end
+		return usable and true or false
+	end
+
+	-- best bandage you can use: id, heal, count; second value: any bandage carried
+	local function BesterVerband()
+		local best, bestHeil, irgendeiner
+		for id in pairs(TaschenIDs()) do
+			local istVerband = VERBAENDE[id] ~= nil
+			if not istVerband then
+				local _, _, _, _, _, classID, subID = GetItemInfoInstantFn(id)
+				istVerband = classID == 0 and subID == 7
+			end
+			if istVerband then
+				local heil = VerbandHeilung(id)
+				if heil then
+					irgendeiner = irgendeiner or id
+					if Benutzbar(id) and (not best or heil > bestHeil) then best, bestHeil = id, heil end
+				end
+			end
+		end
+		return best, irgendeiner
+	end
+
+	-- seconds left of "Recently Bandaged" (0 = ready)
+	local function VerbandSperre()
+		local rest = math.max(0, sperreEnde - GetTime())
+		if not ImKampf() and C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+			local ok, a = pcall(C_UnitAuras.GetPlayerAuraBySpellID, KUERZLICH_BANDAGIERT)
+			if ok then
+				if a and not Geheim(a.expirationTime) and a.expirationTime then
+					rest = math.max(0, a.expirationTime - GetTime())
+					sperreEnde = a.expirationTime
+				elseif not a then
+					rest, sperreEnde = 0, 0
+				end
+			end
+		end
+		return rest
+	end
+
+	-- after a cast: was it a bandage? Then the 60 second lockout starts.
+	function Vorrat.Verbunden(spellID)
+		if not GetItemSpellFn then return end
+		if not next(verbandZauber) then
+			for id in pairs(VERBAENDE) do
+				local ok, _, sid = pcall(GetItemSpellFn, id)
+				if ok and sid and not Geheim(sid) then verbandZauber[sid] = true end
+			end
+		end
+		if not verbandZauber[spellID] then
+			for id in pairs(TaschenIDs()) do
+				if VerbandHeilung(id) then
+					local ok, _, sid = pcall(GetItemSpellFn, id)
+					if ok and sid and not Geheim(sid) then verbandZauber[sid] = true end
+				end
+			end
+		end
+		if verbandZauber[spellID] then sperreEnde = GetTime() + 60 end
+	end
+
+	local verband = Symbol("SquaredAwayArcVerbandSymbol", "verbandX", "verbandY", function()
+		GameTooltip:ClearLines()
+		local id, irgendeiner = BesterVerband()
+		if id then
+			pcall(GameTooltip.SetItemByID, GameTooltip, id)
+			GameTooltip:AddLine("Du hast " .. (GetItemCountFn(id) or 0) .. " dabei.", 0.4, 0.85, 0.4)
+		elseif irgendeiner then
+			GameTooltip:AddLine("Verband", 1, 1, 1)
+			GameTooltip:AddLine("Deine Erste Hilfe reicht für deine Verbände noch nicht.", 1, 0.3, 0.3, true)
+		end
+		local rest = VerbandSperre()
+		if rest > 0 then
+			GameTooltip:AddLine("Kürzlich bandagiert: noch " .. RestText(rest), 1, 0.3, 0.3)
+		elseif id then
+			GameTooltip:AddLine("Bereit", 0.4, 0.85, 0.4)
+		end
+	end)
+
+	-- Heiltränke: bester Heiltrank in der Tasche, Anzahl, Abklingzeit (2 Min.).
+	-- Klick trinkt ihn, auch im Kampf.
+	local HEILTRAENKE = {
+		[118] = 80,     -- Schwacher Heiltrank
+		[858] = 160,    -- Geringer Heiltrank
+		[929] = 320,    -- Heiltrank
+		[1710] = 520,   -- Großer Heiltrank
+		[3928] = 800,   -- Erstklassiger Heiltrank
+		[13446] = 1400, -- Erheblicher Heiltrank
+	}
+	local BILD_TRANK = "Interface\\Icons\\INV_Potion_51"
+	local trankHeilung = {} -- unknown potions: itemID -> heal from the tooltip (false = no heal)
+	local trankZauber = {}  -- spell of a healing potion -> true
+	local trankEnde = 0     -- own timer from the cast, for combat
+
+	local function TrankHeilung(id)
+		if HEILTRAENKE[id] then return HEILTRAENKE[id] end
+		if trankHeilung[id] ~= nil then return trankHeilung[id] or nil end
+		if not scanTip then
+			scanTip = CreateFrame("GameTooltip", "SquaredAwayArcScanTip", nil, "GameTooltipTemplate")
+		end
+		scanTip:SetOwner(WorldFrame, "ANCHOR_NONE")
+		scanTip:ClearLines()
+		if not pcall(scanTip.SetHyperlink, scanTip, "item:" .. id) then return nil end
+		local teile = {}
+		for i = 2, scanTip:NumLines() do
+			local fs = _G["SquaredAwayArcScanTipTextLeft" .. i]
+			local t = fs and fs:GetText()
+			if t and not Geheim(t) then teile[#teile + 1] = t end
+		end
+		if #teile == 0 then return nil end
+		local text = table.concat(teile, " "):lower()
+		local a, b = text:match("(%d+) to (%d+) health")
+		if not a then a, b = text:match("(%d+) bis (%d+) gesundheit") end
+		local n
+		if a then
+			n = math.floor((tonumber(a) + tonumber(b)) / 2)
+		else
+			n = tonumber(text:match("(%d+) health") or text:match("(%d+) gesundheit"))
+		end
+		trankHeilung[id] = n or false
+		return n
+	end
+
+	-- best healing potion you can use; second value: any healing potion carried
+	local function BesterTrank()
+		local best, bestHeil, irgendeiner
+		for id in pairs(TaschenIDs()) do
+			local istTrank = HEILTRAENKE[id] ~= nil
+			if not istTrank then
+				local _, _, _, _, _, classID, subID = GetItemInfoInstantFn(id)
+				istTrank = classID == 0 and subID == 1
+			end
+			if istTrank then
+				local heil = TrankHeilung(id)
+				if heil then
+					irgendeiner = irgendeiner or id
+					if Benutzbar(id) and (not best or heil > bestHeil) then best, bestHeil = id, heil end
+				end
+			end
+		end
+		return best, irgendeiner
+	end
+
+	-- seconds left of the potion cooldown (0 = ready)
+	local function TrankSperre(id)
+		local rest = math.max(0, trankEnde - GetTime())
+		local fn = (C_Container and C_Container.GetItemCooldown) or (C_Item and C_Item.GetItemCooldown) or GetItemCooldown
+		if id and fn then
+			local ok, start, dauer = pcall(fn, id)
+			if ok and not Geheim(start) and not Geheim(dauer) and start and dauer then
+				if dauer > 1.5 and start > 0 then
+					rest = math.max(0, start + dauer - GetTime())
+					trankEnde = start + dauer
+				else
+					rest, trankEnde = 0, 0
+				end
+			end
+		end
+		return rest
+	end
+
+	-- after a cast: was it a healing potion? Then the 2 minute cooldown starts.
+	function Vorrat.Getrunken(spellID)
+		if not GetItemSpellFn then return end
+		if not trankZauber[spellID] then
+			for id in pairs(TaschenIDs()) do
+				if HEILTRAENKE[id] or TrankHeilung(id) then
+					local ok, _, sid = pcall(GetItemSpellFn, id)
+					if ok and sid and not Geheim(sid) then trankZauber[sid] = true end
+				end
+			end
+		end
+		if trankZauber[spellID] then trankEnde = GetTime() + 120 end
+	end
+
+	local trank = Symbol("SquaredAwayArcTrankSymbol", "trankX", "trankY", function()
+		GameTooltip:ClearLines()
+		local id, irgendeiner = BesterTrank()
+		if id then
+			pcall(GameTooltip.SetItemByID, GameTooltip, id)
+			GameTooltip:AddLine("Du hast " .. (GetItemCountFn(id) or 0) .. " dabei.", 0.4, 0.85, 0.4)
+		elseif irgendeiner then
+			GameTooltip:AddLine("Heiltrank", 1, 1, 1)
+			GameTooltip:AddLine("Für deine Heiltränke ist deine Stufe noch zu niedrig.", 1, 0.3, 0.3, true)
+		end
+		local rest = TrankSperre(id or irgendeiner)
+		if rest > 0 then
+			GameTooltip:AddLine("Abklingzeit: noch " .. RestText(rest), 1, 0.3, 0.3)
+		elseif id then
+			GameTooltip:AddLine("Bereit", 0.4, 0.85, 0.4)
+		end
+	end)
+
+	local werteK = Symbol("SquaredAwayArcWerteSymbol", "werteX", "werteY", function()
+		GameTooltip:ClearLines()
+		local n = 0
+		for _, w in ipairs(WERTE) do if werte[w.key] then n = n + 1 end end
+		local alle = n == #WERTE
+		GameTooltip:AddLine("Werte-Buffs: " .. n .. " von " .. #WERTE, alle and 0.4 or 1, alle and 0.85 or 0.82, alle and 0.4 or 0)
+		for _, w in ipairs(WERTE) do
+			local b = werte[w.key]
+			local r = b and Rest(b.ende)
+			if b and (not r or r > 0) then
+				GameTooltip:AddDoubleLine("  " .. w.name, (b.name or "") .. (r and ("  " .. RestText(r)) or ""), 1, 1, 1, 0.4, 0.85, 0.4)
+				for _, z in ipairs(BuffZeilen(b)) do
+					-- Restzeit steht schon rechts: Zeilen mit "verbleibend"/"remaining" weglassen
+					local lz = z:lower()
+					if not lz:find("verbleibend", 1, true) and not lz:find("remaining", 1, true) then
+						GameTooltip:AddLine("      " .. z, 0.75, 0.75, 0.75, true)
+					end
+				end
+			else
+				local dabei, bestes = BesterWertAlle(w.key)
+				local id = dabei or bestes
+				GameTooltip:AddDoubleLine("  " .. w.name, id and ((ItemName(id) or ("Gegenstand " .. id)) .. ((GetItemCountFn(id) or 0) > 0 and "  (dabei)" or "")) or "fehlt", 1, 1, 1, 1, 0.3, 0.3)
+			end
+		end
+	end)
+
+	-- gleicher Abstand wie zwischen Aura-, Siegel- und Segen-Symbol (rund 52 Punkte),
+	-- von der Waffe bei 9 Uhr aus im Uhrzeigersinn den Bogen entlang
+	local ABSTAND = 52
+	function Vorrat.Layout(r)
+		local R = r + 30
+		local schritt = math.deg(2 * math.asin(math.min(1, (ABSTAND / 2) / R)))
+		local function Setzen(k, kx, ky, nr)
+			k:ClearAllPoints()
+			if db[kx] and db[ky] then
+				k:SetPoint("CENTER", f, "CENTER", db[kx], db[ky])
+			else
+				local w = math.rad(180 - nr * schritt)
+				k:SetPoint("CENTER", f, "CENTER", math.cos(w) * R, math.sin(w) * R)
+			end
+		end
+		Setzen(essen, "essenX", "essenY", 1)
+		Setzen(set, "setX", "setY", 2)
+		Setzen(werteK, "werteX", "werteY", 3)
+		Setzen(heim, "heimX", "heimY", 4)
+		-- Notfall-Symbole (Verband, später Heiltränke) rechts unten: ab 5 Uhr
+		-- am Ende des Bogens, jedes weitere eins darüber
+		local function SetzenRechts(k, kx, ky, nr)
+			k:ClearAllPoints()
+			if db[kx] and db[ky] then
+				k:SetPoint("CENTER", f, "CENTER", db[kx], db[ky])
+			else
+				local w = math.rad(-60 + (nr - 1) * schritt)
+				k:SetPoint("CENTER", f, "CENTER", math.cos(w) * R, math.sin(w) * R)
+			end
+		end
+		SetzenRechts(verband, "verbandX", "verbandY", 1)
+		SetzenRechts(trank, "trankX", "trankY", 2)
+	end
+
+	local function Minuten(knopf, rest)
+		if rest and rest > 0 then
+			knopf.text:SetText(rest >= 60 and tostring(math.ceil(rest / 60)) or (math.ceil(rest) .. "s"))
+			if rest <= 60 then knopf.text:SetTextColor(0.89, 0.29, 0.29)
+			elseif rest <= 300 then knopf.text:SetTextColor(0.95, 0.8, 0.2)
+			else knopf.text:SetTextColor(0.4, 0.85, 0.4) end
+		else
+			knopf.text:SetText("")
+		end
+	end
+
+	-- grey in combat or when missing; thin green/red border always
+	local function Farbe(knopf, an)
+		local grau = ImKampf() or not an
+		knopf.bild:SetDesaturated(grau)
+		knopf:SetAlpha(an and 1 or 0.7)
+		RandFarbe(knopf, an)
+	end
+
+	-- Für die Klick-Knöpfe: welcher Gegenstand wird bei einem Klick benutzt?
+	Vorrat.essen, Vorrat.set, Vorrat.werte, Vorrat.heim = essen, set, werteK, heim
+	Vorrat.verband = verband
+	Vorrat.trank = trank
+	function Vorrat.TrankZiel()
+		local id = BesterTrank()
+		if id and (GetItemCountFn(id) or 0) > 0 then return id end
+	end
+	function Vorrat.VerbandZiel()
+		local id = BesterVerband()
+		if id and (GetItemCountFn(id) or 0) > 0 then return id end
+	end
+	Vorrat.RUHESTEIN = RUHESTEIN
+
+	-- bestes Essen in der Tasche
+	-- Click on food: the food you ate last, if you still carry it,
+	-- otherwise the best food in your bags
+	function Vorrat.EssenZiel()
+		if db and db.letztesEssen and (GetItemCountFn(db.letztesEssen) or 0) > 0 then
+			return db.letztesEssen
+		end
+		return TaschenEssen()
+	end
+
+	-- bestes passendes Rüstungsset in der Tasche für den ersten Platz ohne Set
+	function Vorrat.SetZiel()
+		local _, _, plaetze = SetStatus()
+		for _, p in ipairs(plaetze) do
+			if not p.drauf then
+				local ilvl = select(4, (C_Item and C_Item.GetItemInfo or GetItemInfo)(p.link))
+				local dabei = BestesSet(ilvl)
+				if dabei then return dabei, p.slot, p.name end
+			end
+		end
+	end
+
+	-- beste Rolle oder bestes Elixier in der Tasche für den ersten fehlenden Wert
+	function Vorrat.WerteZiel()
+		for _, w in ipairs(WERTE) do
+			local b = werte[w.key]
+			local r = b and Rest(b.ende)
+			if not b or (r and r <= 0) then
+				-- the item last used for this stat, if still in the bags,
+				-- otherwise the best one you carry
+				local dabei, zuletzt
+				for id, t in pairs(db and db.letzteWerte or {}) do
+					if (GetItemCountFn(id) or 0) > 0 and WertMenge(id, w.key) > 0 and (not zuletzt or t > zuletzt) then
+						dabei, zuletzt = id, t
+					end
+				end
+				dabei = dabei or BesterWertAlle(w.key)
+				if dabei and (GetItemCountFn(dabei) or 0) > 0 then return dabei, w.name end
+			end
+		end
+	end
+
+	function Vorrat.Zeichnen()
+		-- Essen
+		essen:Show()
+		local r = satt and Rest(satt.ende)
+		if satt and r and r <= 0 then satt = nil; r = nil end
+		if satt then
+			essen.bild:SetTexture(satt.icon or BILD_ESSEN)
+			Farbe(essen, true)
+			Minuten(essen, r)
+		else
+			local dabei, bestes = BestesEssen()
+			local id = TaschenEssen() or dabei or bestes
+			essen.bild:SetTexture((id and GetItemIconFn and GetItemIconFn(id)) or BILD_ESSEN)
+			Farbe(essen, false)
+			Minuten(essen, nil)
+		end
+
+		-- Rüstungssets
+		set:Show()
+		local hat, gesamt = SetStatus()
+		local dabeiSet, bestesSet = BestesSet(999)
+		local idSet = dabeiSet or bestesSet
+		set.bild:SetTexture((idSet and GetItemIconFn and GetItemIconFn(idSet)) or BILD_SET)
+		Farbe(set, gesamt > 0 and hat == gesamt)
+		if gesamt > 0 and hat < gesamt then
+			set.text:SetText(hat .. "/" .. gesamt)
+			set.text:SetTextColor(hat == 0 and 0.89 or 0.95, hat == 0 and 0.29 or 0.8, hat == 0 and 0.29 or 0.2)
+		else
+			set.text:SetText("")
+		end
+
+		-- Ruhestein (nur wenn er in der Tasche ist)
+		if (GetItemCountFn(RUHESTEIN) or 0) > 0 then
+			heim:Show()
+			heim.bild:SetTexture((GetItemIconFn and GetItemIconFn(RUHESTEIN)) or "Interface\\Icons\\INV_Misc_Rune_01")
+			local rest = RuhesteinCD()
+			heim.bild:SetDesaturated(ImKampf() or rest > 0)
+			heim:SetAlpha(rest > 0 and 0.7 or 1)
+			RandFarbe(heim, rest <= 0)
+			if rest > 0 then
+				heim.text:SetText(rest >= 60 and tostring(math.ceil(rest / 60)) or (math.ceil(rest) .. "s"))
+				heim.text:SetTextColor(0.89, 0.29, 0.29)
+			else
+				heim.text:SetText("")
+			end
+		else
+			heim:Hide()
+		end
+
+		-- Verband (nur wenn einer in der Tasche ist); im Kampf nicht grau, dort braucht man ihn
+		local vid, virgend = BesterVerband()
+		if vid or virgend then
+			verband:Show()
+			local zeigen = vid or virgend
+			verband.bild:SetTexture((GetItemIconFn and GetItemIconFn(zeigen)) or BILD_VERBAND)
+			local rest = VerbandSperre()
+			local bereit = vid ~= nil and rest <= 0
+			verband.bild:SetDesaturated(not bereit)
+			verband:SetAlpha(bereit and 1 or 0.7)
+			RandFarbe(verband, bereit)
+			if rest > 0 then
+				verband.text:SetText(math.ceil(rest) .. "s")
+				verband.text:SetTextColor(0.89, 0.29, 0.29)
+			else
+				verband.text:SetText(tostring(GetItemCountFn(zeigen) or 0))
+				verband.text:SetTextColor(1, 1, 1)
+			end
+		else
+			verband:Hide()
+		end
+
+		-- Heiltrank (nur wenn einer in der Tasche ist); im Kampf nicht grau
+		local tid, tirgend = BesterTrank()
+		if tid or tirgend then
+			trank:Show()
+			local zeigen = tid or tirgend
+			trank.bild:SetTexture((GetItemIconFn and GetItemIconFn(zeigen)) or BILD_TRANK)
+			local rest = TrankSperre(zeigen)
+			local bereit = tid ~= nil and rest <= 0
+			trank.bild:SetDesaturated(not bereit)
+			trank:SetAlpha(bereit and 1 or 0.7)
+			RandFarbe(trank, bereit)
+			if rest > 0 then
+				trank.text:SetText(rest >= 60 and tostring(math.ceil(rest / 60)) or (math.ceil(rest) .. "s"))
+				trank.text:SetTextColor(0.89, 0.29, 0.29)
+			else
+				trank.text:SetText(tostring(GetItemCountFn(zeigen) or 0))
+				trank.text:SetTextColor(1, 1, 1)
+			end
+		else
+			trank:Hide()
+		end
+
+		-- Werte-Buffs
+		werteK:Show()
+		local n = 0
+		for _, w in ipairs(WERTE) do
+			local b = werte[w.key]
+			if b then
+				local rr = Rest(b.ende)
+				if rr and rr <= 0 then werte[w.key] = nil else n = n + 1 end
+			end
+		end
+		werteK.bild:SetTexture(BILD_WERTE)
+		Farbe(werteK, n > 0)
+		werteK.text:SetText(n .. "/" .. #WERTE)
+		if n == #WERTE then werteK.text:SetTextColor(0.4, 0.85, 0.4)
+		elseif n > 0 then werteK.text:SetTextColor(0.95, 0.8, 0.2)
+		else werteK.text:SetTextColor(0.89, 0.29, 0.29) end
+	end
+end
+
+---------------------------------------------------------------------------
+-- Extra-Bögen für andere Klassen und Völker:
+--   Elunes Licht (Nachtelf): Wirkung, danach Abklingzeit
+--   Schlachtruf (Krieger): Restzeit, im Kampf Warnung wenn er fehlt
+-- Jeder Bogen erscheint nur, wenn du die Fähigkeit kennst.
+---------------------------------------------------------------------------
+local Extra = {}
+do
+	local LISTE = {
+		{
+			key = "elune", namen = { "elunes licht", "elune's light" }, ersatzDauer = 15,
+			farbe = { 0.75, 0.82, 1 }, abklingzeit = true, warnen = false, randWennBereit = true,
+			winkel = -35, platz = "aura", bild = "Interface\\Icons\\Spell_Holy_ElunesGrace",
+		},
+		{
+			key = "schlachtruf", namen = { "schlachtruf", "battle shout" }, ersatzDauer = 120,
+			farbe = { 0.95, 0.45, 0.2 }, abklingzeit = false, warnen = true,
+			warnText = "Kein Schlachtruf!",
+			winkel = 0, platz = "segen", bild = "Interface\\Icons\\Ability_Warrior_BattleShout",
+		},
+	}
+
+	local function PasstName(e, name)
+		if type(name) ~= "string" or Geheim(name) then return false end
+		local l = name:lower()
+		for _, n in ipairs(e.namen) do if l == n then return true end end
+		return false
+	end
+
+	-- Zauber-ID über den Namen suchen; bekannt, wenn sie im Zauberbuch steht
+	local function Kennen(e)
+		for _, n in ipairs(e.namen) do
+			local id
+			if C_Spell and C_Spell.GetSpellInfo then
+				local ok, info = pcall(C_Spell.GetSpellInfo, n)
+				if ok and info and not Geheim(info.spellID) then id = info.spellID end
+			elseif GetSpellInfo then
+				id = select(7, GetSpellInfo(n))
+			end
+			if id then
+				local bekannt = (IsPlayerSpell and IsPlayerSpell(id)) or (IsSpellKnown and IsSpellKnown(id))
+				if bekannt then return id end
+			end
+		end
+	end
+
+	for _, e in ipairs(LISTE) do
+		e.bogen = Bogen(120, 4)
+		for _, t in ipairs(e.bogen) do t:Hide() end
+		e.knopf = Symbol("SquaredAwayArc_" .. e.key, e.key .. "X", e.key .. "Y", function()
+			local name = SpellName(e.spell) or e.namen[1]
+			ZauberTooltip(e.spell, name, name)
+			local jetzt = GetTime()
+			if e.ende and e.ende > jetzt then
+				GameTooltip:AddLine("Aktiv: noch " .. RestText(e.ende - jetzt), e.farbe[1], e.farbe[2], e.farbe[3])
+			elseif e.abklingzeit and e.cdEnde and e.cdEnde > jetzt then
+				GameTooltip:AddLine("Abklingzeit: noch " .. RestText(e.cdEnde - jetzt), 0.7, 0.7, 0.7)
+			elseif e.abklingzeit then
+				GameTooltip:AddLine("Bereit", 0.4, 0.85, 0.4)
+			else
+				GameTooltip:AddLine("Nicht aktiv", 1, 0.3, 0.3)
+			end
+		end)
+		e.knopf:Hide()
+		-- dicker roter Rand, wenn die Fähigkeit fehlt
+		local rand = {}
+		local D = 1
+		for i = 1, 4 do
+			local t = e.knopf:CreateTexture(nil, "OVERLAY", nil, 3)
+			t:SetTexture("Interface\\Buttons\\WHITE8x8")
+			t:SetVertexColor(0.95, 0.1, 0.1, 1)
+			rand[i] = t
+		end
+		rand[1]:SetPoint("TOPLEFT", e.knopf, "TOPLEFT", -D, D)
+		rand[1]:SetPoint("TOPRIGHT", e.knopf, "TOPRIGHT", D, D)
+		rand[1]:SetHeight(D)
+		rand[2]:SetPoint("BOTTOMLEFT", e.knopf, "BOTTOMLEFT", -D, -D)
+		rand[2]:SetPoint("BOTTOMRIGHT", e.knopf, "BOTTOMRIGHT", D, -D)
+		rand[2]:SetHeight(D)
+		rand[3]:SetPoint("TOPLEFT", e.knopf, "TOPLEFT", -D, D)
+		rand[3]:SetPoint("BOTTOMLEFT", e.knopf, "BOTTOMLEFT", -D, -D)
+		rand[3]:SetWidth(D)
+		rand[4]:SetPoint("TOPRIGHT", e.knopf, "TOPRIGHT", D, D)
+		rand[4]:SetPoint("BOTTOMRIGHT", e.knopf, "BOTTOMRIGHT", D, -D)
+		rand[4]:SetWidth(D)
+		e.rand = rand
+	end
+
+	local ROT, GRUEN = { 0.95, 0.1, 0.1 }, { 0.15, 0.9, 0.2 }
+
+	-- Kann die Fähigkeit jetzt gewirkt werden? (genug Wut, nicht gesperrt)
+	local function Wirkbar(e)
+		local ok, nutzbar
+		if C_Spell and C_Spell.IsSpellUsable then
+			ok, nutzbar = pcall(C_Spell.IsSpellUsable, e.spell)
+		elseif IsUsableSpell then
+			ok, nutzbar = pcall(IsUsableSpell, e.spell)
+		end
+		if not ok or Geheim(nutzbar) then return false end
+		return nutzbar and true or false
+	end
+	local function Rand(e, farbe)
+		for _, t in ipairs(e.rand) do
+			if farbe then
+				t:SetVertexColor(farbe[1], farbe[2], farbe[3], 1)
+				t:Show()
+			else
+				t:Hide()
+			end
+		end
+	end
+
+	-- für die Klick-Knöpfe
+	Extra.Eintraege = LISTE
+
+	-- beim Einloggen und wenn sich das Zauberbuch ändert
+	function Extra.Pruefen()
+		for _, e in ipairs(LISTE) do e.spell = Kennen(e) end
+	end
+
+	-- Plätze: beim Paladin innerhalb seiner drei Bögen, sonst ganz außen
+	-- plaetze: Stellen der Paladin-Symbole { siegel = {x, y}, segen = {x, y} }
+	function Extra.Layout(r, plaetze)
+		local radius = istPaladin and (r - 40) or r
+		-- ohne Paladin: links unten gespiegelt zu Verband und Heiltrank rechts,
+		-- Schlachtruf ganz unten bei 7 Uhr, Elunes Licht direkt darüber
+		local R = r + 30
+		local schritt = math.deg(2 * math.asin(math.min(1, 26 / R)))
+		local linksNr = {}
+		local n = 0
+		for _, key in ipairs({ "schlachtruf", "elune" }) do
+			for _, e in ipairs(LISTE) do
+				if e.key == key and e.spell then n = n + 1; linksNr[key] = n end
+			end
+		end
+		for _, e in ipairs(LISTE) do
+			if e.spell then
+				BogenSetzen(e.bogen, radius)
+				radius = radius - 12
+			end
+			e.knopf:ClearAllPoints()
+			if db[e.key .. "X"] and db[e.key .. "Y"] then
+				e.knopf:SetPoint("CENTER", f, "CENTER", db[e.key .. "X"], db[e.key .. "Y"])
+			elseif not istPaladin then
+				local w = math.rad(240 - ((linksNr[e.key] or 1) - 1) * schritt)
+				e.knopf:SetPoint("CENTER", f, "CENTER", math.cos(w) * R, math.sin(w) * R)
+			else
+				local w = math.rad(e.winkel)
+				e.knopf:SetPoint("CENTER", f, "CENTER", math.cos(w) * (r + 30), math.sin(w) * (r + 30))
+			end
+		end
+	end
+
+	-- Passt ein Buff zur Fähigkeit? Über Namen, Zauber-ID, gemerkte Buff-ID oder Bild
+	local function PasstBuff(e, a)
+		if PasstName(e, a.name) then return true end
+		if a.spell and (a.spell == e.spell or (db.extraBuff and a.spell == db.extraBuff[e.key])) then return true end
+		return false
+	end
+
+	-- Buffs außerhalb des Kampfes: echte Restzeit und Dauer
+	function Extra.Buffs(liste)
+		local jetzt = GetTime()
+		for _, e in ipairs(LISTE) do
+			if e.spell then
+				local gefunden
+				for _, a in ipairs(liste) do
+					if PasstBuff(e, a) then gefunden = a break end
+				end
+				-- Kurz nach dem Wirken: neuen Buff mit demselben Bild als "den" Buff merken
+				if not gefunden and e.gewirktUm and jetzt - e.gewirktUm < 3 then
+					local bild = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(e.spell)
+					for _, a in ipairs(liste) do
+						if a.vonMir and a.icon and bild and a.icon == bild and (a.dauer or 0) > 0 then
+							gefunden = a
+							db.extraBuff = db.extraBuff or {}
+							db.extraBuff[e.key] = a.spell
+							break
+						end
+					end
+				end
+				if gefunden and gefunden.ende and gefunden.ende > 0 then
+					e.ende = gefunden.ende
+					if gefunden.dauer and gefunden.dauer > 0 then
+						db.extraDauer = db.extraDauer or {}
+						db.extraDauer[e.key] = gefunden.dauer
+					end
+				elseif e.gewirktUm and e.ende and e.ende > jetzt and not (db.extraBuff and db.extraBuff[e.key]) then
+					-- Buff noch nicht sicher erkannt: die selbst gezählte Zeit behalten
+				else
+					e.ende = nil
+				end
+			end
+		end
+	end
+
+	-- Zauber gewirkt (auch im Kampf, solange WoW die ID verrät)
+	function Extra.Zauber(spellID, name)
+		for _, e in ipairs(LISTE) do
+			if e.spell and (spellID == e.spell or PasstName(e, name)) then
+				local dauer = (db.extraDauer and db.extraDauer[e.key]) or e.ersatzDauer
+				e.ende = GetTime() + dauer
+				e.gewirktUm = GetTime()
+				-- gleich danach die echte Dauer aus dem Buff holen
+				if not ImKampf() then C_Timer.After(0.3, function() if Extra.Nachpruefen then Extra.Nachpruefen() end end) end
+				return true
+			end
+		end
+	end
+
+	-------------------------------------------------------------------
+	-- Derselbe Rand auch um die Knöpfe in den Aktionsleisten
+	-------------------------------------------------------------------
+	local LEISTEN_NAMEN = { "ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton",
+		"MultiBarRightButton", "MultiBarLeftButton", "MultiBar5Button", "MultiBar6Button", "MultiBar7Button" }
+	local platzKey = {}   -- Aktionsplatz -> key (nur außerhalb des Kampfes gelesen)
+	local leistenTakt = 0
+
+	local function KnopfPlatz(b)
+		local slot = b.action
+		if type(slot) ~= "number" and b.GetAttribute then
+			local ok, a = pcall(b.GetAttribute, b, "action")
+			if ok then slot = a end
+		end
+		if type(slot) ~= "number" or Geheim(slot) then return nil end
+		return slot
+	end
+
+	local function KnopfRand(b)
+		if b.siegelBogenRand then return b.siegelBogenRand end
+		local rand, D = {}, 2
+		for i = 1, 4 do
+			local t = b:CreateTexture(nil, "OVERLAY", nil, 7)
+			t:SetTexture("Interface\\Buttons\\WHITE8x8")
+			t:Hide()
+			rand[i] = t
+		end
+		rand[1]:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
+		rand[1]:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0)
+		rand[1]:SetHeight(D)
+		rand[2]:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0)
+		rand[2]:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
+		rand[2]:SetHeight(D)
+		rand[3]:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
+		rand[3]:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0)
+		rand[3]:SetWidth(D)
+		rand[4]:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0)
+		rand[4]:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
+		rand[4]:SetWidth(D)
+		b.siegelBogenRand = rand
+		return rand
+	end
+
+	-- Welche Aktionsplätze tragen Elunes Licht oder Schlachtruf? (außerhalb des Kampfes)
+	local function PlaetzeLesen()
+		wipe(platzKey)
+		for slot = 1, 180 do
+			local ok, typ, id = pcall(GetActionInfo, slot)
+			if ok and typ == "spell" and id and not Geheim(id) then
+				local name = SpellName(id)
+				for _, e in ipairs(LISTE) do
+					if e.spell and (id == e.spell or PasstName(e, name)) then platzKey[slot] = e.key end
+				end
+			end
+		end
+	end
+
+	function Extra.Aktionsleisten(el)
+		leistenTakt = leistenTakt + (el or 0)
+		if leistenTakt < 0.2 then return end
+		leistenTakt = 0
+		if not ImKampf() then PlaetzeLesen() end
+		local farbeVon = {}
+		for _, e in ipairs(LISTE) do farbeVon[e.key] = e.randFarbe end
+		for _, n in ipairs(LEISTEN_NAMEN) do
+			for i = 1, 12 do
+				local b = _G[n .. i]
+				if b then
+					local slot = KnopfPlatz(b)
+					local key = slot and platzKey[slot]
+					local farbe = key and farbeVon[key]
+					if farbe then
+						for _, t in ipairs(KnopfRand(b)) do
+							t:SetVertexColor(farbe[1], farbe[2], farbe[3], 1)
+							t:Show()
+						end
+					elseif b.siegelBogenRand then
+						for _, t in ipairs(b.siegelBogenRand) do t:Hide() end
+					end
+				end
+			end
+		end
+	end
+
+	function Extra.Tot()
+		for _, e in ipairs(LISTE) do e.ende = nil end
+	end
+
+	local function Abklingzeit(e)
+		if not (C_Spell and C_Spell.GetSpellCooldown) then return end
+		local ok, cd = pcall(C_Spell.GetSpellCooldown, e.spell)
+		if not ok or not cd then return end
+		if Geheim(cd.startTime) or Geheim(cd.duration) then return end
+		-- globale Abklingzeit (1,5 Sek.) zählt nicht
+		if cd.duration and cd.duration > 2 and cd.startTime and cd.startTime > 0 then
+			e.cdEnde = cd.startTime + cd.duration
+			e.cdDauer = cd.duration
+		elseif cd.duration == 0 then
+			e.cdEnde = nil
+		end
+	end
+
+	-- gibt Warnzeilen für die Mitte zurück
+	function Extra.Zeichnen(puls)
+		local zeilen = {}
+		local jetzt = GetTime()
+		local kampf = ImKampf()
+		for _, e in ipairs(LISTE) do
+			if not e.spell then
+				for _, t in ipairs(e.bogen) do t:Hide() end
+				e.knopf:Hide()
+			else
+				if e.abklingzeit then Abklingzeit(e) end
+				local rest = (e.ende and e.ende > jetzt) and (e.ende - jetzt) or 0
+				if rest == 0 then e.ende = nil end
+				local cdRest = (e.cdEnde and e.cdEnde > jetzt) and (e.cdEnde - jetzt) or 0
+				-- fehlt: Buff-Fähigkeit (z. B. Schlachtruf) ist nicht aktiv
+				local fehltRuhig = e.warnen and rest == 0
+				local fehlt = fehltRuhig and kampf -- im Kampf blinken und warnen
+				-- bereit: nicht aktiv und keine Abklingzeit (z. B. Elunes Licht wieder frei)
+				local bereitRand = e.randWennBereit and rest == 0 and cdRest == 0
+				local zeigen = db.ziehen or rest > 0 or cdRest > 0 or kampf or fehltRuhig or bereitRand
+				local r, g, b = e.farbe[1], e.farbe[2], e.farbe[3]
+				if not zeigen then
+					for _, t in ipairs(e.bogen) do t:Hide() end
+					e.knopf:Hide()
+				else
+					local dauer = (db.extraDauer and db.extraDauer[e.key]) or e.ersatzDauer
+					local n
+					if rest > 0 then n = math.ceil(PUNKTE * rest / dauer)
+					elseif cdRest > 0 then n = math.ceil(PUNKTE * (1 - cdRest / (e.cdDauer or cdRest))) end
+					for i, t in ipairs(e.bogen) do
+						t:Show()
+						if rest > 0 then
+							if i <= n then t:SetVertexColor(r, g, b, A(0.9)) else t:SetVertexColor(0.25, 0.25, 0.25, A(0.3)) end
+						elseif cdRest > 0 then
+							-- lädt sich wieder auf
+							if i <= n then t:SetVertexColor(0.5, 0.5, 0.55, A(0.5)) else t:SetVertexColor(0.2, 0.2, 0.2, A(0.25)) end
+						elseif fehlt then
+							t:SetVertexColor(0.95, 0.2, 0.2, A(puls))
+						elseif fehltRuhig then
+							-- außerhalb des Kampfes: ruhiges Rot
+							t:SetVertexColor(0.85, 0.2, 0.2, A(0.6))
+						else
+							-- bereit
+							t:SetVertexColor(r, g, b, A(0.35))
+						end
+					end
+					e.knopf:Show()
+					e.knopf.bild:SetTexture((e.spell and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(e.spell)) or e.bild)
+					if rest > 0 then
+						e.knopf.bild:SetDesaturated(false)
+						e.knopf:SetAlpha(1)
+						e.knopf.text:SetText(rest >= 60 and tostring(math.ceil(rest / 60)) or (math.ceil(rest) .. "s"))
+						e.knopf.text:SetTextColor(r, g, b)
+					elseif cdRest > 0 then
+						e.knopf.bild:SetDesaturated(true)
+						e.knopf:SetAlpha(0.7)
+						e.knopf.text:SetText(cdRest >= 60 and tostring(math.ceil(cdRest / 60)) or (math.ceil(cdRest) .. "s"))
+						e.knopf.text:SetTextColor(0.8, 0.8, 0.8)
+					else
+						e.knopf.bild:SetDesaturated(fehltRuhig)
+						-- grau, aber voll sichtbar, damit der rote Rand kräftig bleibt
+						e.knopf:SetAlpha(1)
+						e.knopf.text:SetText("")
+					end
+				end
+				-- Rand: rot = fehlt bzw. lädt nach, grün = wieder bereit (Elunes Licht)
+				local farbe
+				if zeigen then
+					if fehltRuhig then
+						-- fehlt: grün, wenn du ihn jetzt wirken kannst (genug Wut), sonst rot
+						farbe = Wirkbar(e) and GRUEN or ROT
+					elseif e.randWennBereit and cdRest > 0 and rest == 0 then farbe = ROT
+					elseif bereitRand then farbe = GRUEN end
+				end
+				Rand(e, farbe)
+				e.randFarbe = farbe
+				if fehlt and e.warnText then zeilen[#zeilen + 1] = e.warnText end
+			end
+		end
+		return zeilen
+	end
+end
+
+-- Griff zum Verschieben (nur bei /sqa bogen ziehen)
+local griff = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+griff:SetSize(60, 24)
+griff:SetPoint("CENTER")
+if griff.SetBackdrop then
+	griff:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8" })
+	griff:SetBackdropColor(0.9, 0.7, 0.2, 0.6)
+end
+local griffText = griff:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+griffText:SetPoint("CENTER")
+griffText:SetText("ziehen")
+griff:EnableMouse(true)
+griff:RegisterForDrag("LeftButton")
+griff:SetScript("OnDragStart", function() f:StartMoving() end)
+griff:SetScript("OnDragStop", function()
+	f:StopMovingOrSizing()
+	if f.SetUserPlaced then pcall(f.SetUserPlaced, f, false) end
+	-- Mitte des Rahmens relativ zur Bildschirmmitte merken
+	local fx, fy = f:GetCenter()
+	local ux, uy = UIParent:GetCenter()
+	db.x, db.y = math.floor(fx - ux + 0.5), math.floor(fy - uy + 0.5)
+	Layout()
+	-- nach dem Loslassen gleich festmachen
+	db.ziehen = false
+	griff:Hide()
+	Print(("Bögen festgemacht. Position: x %d, y %d"):format(db.x, db.y))
+end)
+griff:Hide()
+
+Layout = function()
+	local r = db.radius
+	f:ClearAllPoints()
+	f:SetPoint("CENTER", UIParent, "CENTER", db.x, db.y)
+	BogenSetzen(siegelBogen, r)
+	BogenSetzen(auraBogen, r - 14)
+	BogenSetzen(segenBogen, r - 26)
+	zahl:ClearAllPoints()
+	zahl:SetPoint("CENTER", f, "CENTER", 0, -r + 4)
+	auraKnopf:ClearAllPoints()
+	local ax, ay
+	if db.iconX and db.iconY then
+		ax, ay = db.iconX, db.iconY
+	else
+		-- 7:30 Uhr, knapp außerhalb des Siegel-Bogens
+		local w = math.rad(225)
+		ax, ay = math.cos(w) * (r + 30), math.sin(w) * (r + 30)
+	end
+	auraKnopf:SetPoint("CENTER", f, "CENTER", ax, ay)
+	local sx, sy = ax - 38, ay + 35 -- links über dem Aura-Symbol, wandert mit ihm mit
+	if db.siegelX and db.siegelY then sx, sy = db.siegelX, db.siegelY end
+	siegelKnopf:ClearAllPoints()
+	siegelKnopf:SetPoint("CENTER", f, "CENTER", sx, sy)
+	local gx, gy = ax + 37, ay - 36 -- rechts unter dem Aura-Symbol, wandert mit ihm mit
+	if db.segenX and db.segenY then gx, gy = db.segenX, db.segenY end
+	segenKnopf:ClearAllPoints()
+	segenKnopf:SetPoint("CENTER", f, "CENTER", gx, gy)
+	steinKnopf:ClearAllPoints()
+	if db.steinX and db.steinY then
+		steinKnopf:SetPoint("CENTER", f, "CENTER", db.steinX, db.steinY)
+	else
+		-- 9 Uhr, knapp außerhalb des Siegel-Bogens
+		steinKnopf:SetPoint("CENTER", f, "CENTER", -(r + 30), 0)
+	end
+	Vorrat.Layout(r)
+	-- ohne Paladin: Elunes Licht auf dem Platz der Aura, direkt neben Schlachtruf
+	Extra.Layout(r, { aura = { ax, ay }, siegel = { sx, sy }, segen = { gx, gy } })
+end
+
+local function Zeichnen()
+	if not db then return end
+	if aus or db.bogenAus then f:Hide(); warnung:Hide(); return end
+	local rest = 0
+	if siegelEnde then
+		rest = siegelEnde - GetTime()
+		if rest <= 0 then rest = 0; siegelEnde = nil end
+	end
+	-- Siegel-Bogen: solange ein Siegel läuft (im Kampf auch leer als Spur)
+	-- Aura-Bogen: immer, solange eine Aura aktiv ist (rot nur im Kampf)
+	local zeigeSiegel = istPaladin and (db.ziehen or rest > 0 or ImKampf())
+	local auraFehlt = istPaladin and Fehlt(auraAktiv, db.kenntAura)
+	local zeigeAura = istPaladin and (db.ziehen or auraAktiv or ImKampf() or auraFehlt)
+	-- Blinken: weich zwischen schwach und voll
+	local puls = 0.3 + 0.7 * math.abs(math.sin(GetTime() * 4))
+	local segenLaeuft = segenEnde and segenEnde > GetTime()
+	local steinLaeuft = steinEnde and steinEnde > GetTime()
+	-- Nahkampfwaffe ohne Stein: Symbol immer zeigen, als Erinnerung vor dem Kampf
+	local schneide = Schneide()
+	-- Rahmen bleibt sichtbar: Essen, Sets und Werte-Buffs sind immer da
+	Vorrat.Zeichnen()
+	f:Show()
+	for _, t in ipairs(siegelBogen) do if zeigeSiegel then t:Show() else t:Hide() end end
+	for _, t in ipairs(auraBogen) do if zeigeAura then t:Show() else t:Hide() end end
+
+	-- Segen-Bogen: solange ein Segen auf dir liegt, läuft über seine Dauer ab
+	local segenRest = 0
+	if segenEnde then
+		segenRest = segenEnde - GetTime()
+		if segenRest <= 0 then segenRest = 0; segenEnde = nil end
+	end
+	local segenFehlt = istPaladin and Fehlt(segenRest > 0, db.kenntSegen)
+	local zeigeSegen = istPaladin and (db.ziehen or segenRest > 0 or ImKampf() or segenFehlt)
+	if zeigeSegen and not f:IsShown() then f:Show() end
+	local sn = math.ceil(PUNKTE * segenRest / (segenDauer or SEGEN_DAUER))
+	local sr, sg, sb = 0.4, 0.85, 0.4
+	if segenRest <= 60 then sr, sg, sb = 0.89, 0.29, 0.29 elseif segenRest <= 300 then sr, sg, sb = 0.95, 0.8, 0.2 end
+	for i, t in ipairs(segenBogen) do
+		if not zeigeSegen then
+			t:Hide()
+		else
+			t:Show()
+			if segenRest > 0 and i <= sn then t:SetVertexColor(sr, sg, sb, A(0.85))
+			elseif segenRest > 0 then t:SetVertexColor(0.25, 0.25, 0.25, A(0.3))
+			elseif segenFehlt then t:SetVertexColor(0.95, 0.2, 0.2, A(puls))
+			else t:SetVertexColor(0.85, 0.2, 0.2, A(0.6)) end
+		end
+	end
+
+	-- Meldung in der Mitte, blinkt im selben Takt
+	local zeilen = {}
+	if auraFehlt then zeilen[#zeilen + 1] = "Keine Aura aktiv!" end
+	if segenFehlt then zeilen[#zeilen + 1] = "Kein Segen auf dir!" end
+	for _, z in ipairs(Extra.Zeichnen(puls)) do zeilen[#zeilen + 1] = z end
+	if #zeilen > 0 then
+		warnText:SetText(table.concat(zeilen, "\n"))
+		warnung:SetAlpha(puls)
+		warnung:Show()
+	else
+		warnung:Hide()
+	end
+	if zeigeSegen or (istPaladin and db.letzterSegen) then
+		segenKnopf:Show()
+		RandFarbe(segenKnopf, segenRest > 0)
+		if segenRest > 0 then
+			segenKnopf.bild:SetTexture(segenIcon or "Interface\\Icons\\Spell_Holy_FistOfJustice")
+			segenKnopf.bild:SetDesaturated(false)
+			segenKnopf:SetAlpha(1)
+			segenKnopf.text:SetText(segenRest >= 60 and tostring(math.ceil(segenRest / 60)) or (math.ceil(segenRest) .. "s"))
+			segenKnopf.text:SetTextColor(sr, sg, sb)
+		else
+			segenKnopf.bild:SetTexture(segenIcon or "Interface\\Icons\\Spell_Holy_FistOfJustice")
+			segenKnopf.bild:SetDesaturated(true)
+			segenKnopf:SetAlpha(0.7)
+			segenKnopf.text:SetText("")
+		end
+	else
+		segenKnopf:Hide()
+	end
+
+	local n = math.min(PUNKTE, math.ceil(PUNKTE * rest / (siegelDauer or SIEGEL_DAUER)))
+	local r, g, b = 0.94, 0.62, 0.15
+	if rest <= 5 then r, g, b = 0.89, 0.29, 0.29 end
+	for i, t in ipairs(siegelBogen) do
+		if i <= n then t:SetVertexColor(r, g, b, A(1)) else t:SetVertexColor(0.25, 0.25, 0.25, A(0.35)) end
+	end
+	if rest > 0 then
+		zahl:SetText(tostring(math.ceil(rest)))
+		zahl:SetTextColor(r, g, b)
+	else
+		zahl:SetText("")
+	end
+
+	-- Siegel-Symbol: Bild des aktiven Siegels, im Kampf ohne Siegel grau
+	-- das Symbol bleibt sichtbar, sobald ein Siegel bekannt ist (zum Anklicken)
+	if zeigeSiegel or (istPaladin and db.letztesSiegel) then
+		siegelKnopf:Show()
+		siegelKnopf.bild:SetTexture(siegelIcon or SIEGEL_BILD)
+		if rest > 0 then
+			siegelKnopf.bild:SetDesaturated(false)
+			siegelKnopf:SetAlpha(1)
+		else
+			siegelKnopf.bild:SetDesaturated(true)
+			siegelKnopf:SetAlpha(0.7)
+		end
+		RandFarbe(siegelKnopf, rest > 0)
+	else
+		siegelKnopf:Hide()
+	end
+
+	-- Stein-Symbol: Restminuten, im Kampf ohne Stein grau
+	local steinRest = 0
+	if steinEnde then
+		steinRest = steinEnde - GetTime()
+		if steinRest <= 0 then steinRest = 0; steinEnde = nil end
+	end
+	local zeigeStein = db.ziehen or steinRest > 0 or schneide ~= nil
+	if zeigeStein then
+		steinKnopf:Show()
+		steinKnopf.fertigkeit(WaffenFertigkeit())
+		-- Bild der Waffe in der Haupthand: farbig mit Stein, grau ohne
+		local bild = GetInventoryItemTexture and GetInventoryItemTexture("player", 16)
+		steinKnopf.bild:SetTexture(bild or STEIN_BILD[schneide or "blunt"])
+		if steinRest > 0 then
+			local tr, tg, tb = 0.4, 0.85, 0.4
+			if steinRest <= 60 then tr, tg, tb = 0.89, 0.29, 0.29 elseif steinRest <= 300 then tr, tg, tb = 0.95, 0.8, 0.2 end
+			steinKnopf.bild:SetDesaturated(ImKampf())
+			steinKnopf:SetAlpha(1)
+			RandFarbe(steinKnopf, true)
+			steinKnopf.text:SetText(steinRest >= 60 and tostring(math.ceil(steinRest / 60)) or (math.ceil(steinRest) .. "s"))
+			steinKnopf.text:SetTextColor(tr, tg, tb)
+		else
+			steinKnopf.bild:SetDesaturated(true)
+			steinKnopf:SetAlpha(0.7)
+			RandFarbe(steinKnopf, false)
+			steinKnopf.text:SetText("")
+		end
+	else
+		steinKnopf:Hide()
+	end
+
+	if zeigeAura or (istPaladin and db.letzteAura) then
+		auraKnopf:Show()
+		RandFarbe(auraKnopf, auraAktiv and true or false)
+		if auraAktiv then
+			auraBild:SetTexture(auraIcon or "Interface\\Icons\\Spell_Holy_DevotionAura")
+			auraBild:SetDesaturated(false)
+			auraKnopf:SetAlpha(1)
+		else
+			auraBild:SetTexture("Interface\\Icons\\Spell_Holy_DevotionAura")
+			auraBild:SetDesaturated(true)
+			auraKnopf:SetAlpha(0.7)
+		end
+	else
+		auraKnopf:Hide()
+	end
+	for _, t in ipairs(auraBogen) do
+		if auraAktiv then t:SetVertexColor(0.35, 0.6, 1, A(0.8))
+		elseif Fehlt(auraAktiv, db.kenntAura) then t:SetVertexColor(0.95, 0.2, 0.2, A(0.3 + 0.7 * math.abs(math.sin(GetTime() * 4))))
+		else t:SetVertexColor(0.85, 0.2, 0.2, A(0.6)) end
+	end
+
+	-- icons switched off in the settings
+	if ns.ArcSymboleAus then ns.ArcSymboleAus() end
+end
+
+local takt = 0
+f:SetScript("OnUpdate", function(_, el)
+	Extra.Aktionsleisten(el)
+	takt = takt + el
+	if takt < 0.05 then return end
+	takt = 0
+	Zeichnen()
+end)
+
+-- Ein unsichtbarer Wächter sorgt dafür, dass Zeichnen auch läuft, wenn f versteckt ist
+local waechter = CreateFrame("Frame")
+local wTakt = 0
+waechter:SetScript("OnUpdate", function(_, el)
+	wTakt = wTakt + el
+	if wTakt < 0.25 then return end
+	wTakt = 0
+	if not f:IsShown() then Zeichnen() end
+end)
+
+---------------------------------------------------------------------------
+-- Nachprüfen außerhalb des Kampfes
+---------------------------------------------------------------------------
+-- Stein auf der Haupthand auslesen (Restzeit kommt von WoW in Millisekunden)
+local function SteinLesen()
+	if not db or not GetWeaponEnchantInfo then return end
+	local ok, has, ms, _, enchID = pcall(GetWeaponEnchantInfo)
+	if not ok or Geheim(has) or Geheim(ms) then return end
+	if has and ms and ms > 0 then
+		steinEnde = GetTime() + ms / 1000
+		if enchID and not Geheim(enchID) then
+			db.steinEnchants = db.steinEnchants or {}
+			if steinItem then
+				db.steinEnchants[enchID] = steinItem
+			elseif db.steinEnchants[enchID] then
+				steinItem = db.steinEnchants[enchID]
+			end
+		end
+	else
+		steinEnde, steinItem = nil, nil
+	end
+end
+
+local function Nachpruefen(grund)
+	if ImKampf() then return end
+	local liste = BuffsLesen()
+	if not liste then return end
+	local siegel, aura, segen
+	for _, a in ipairs(liste) do
+		local art = Art(a.name)
+		if art == "segen" and not segen then segen = a end
+		if art == "siegel" and not siegel and a.vonMir then siegel = a end
+		-- nur deine eigene Aura zählt, nicht die eines anderen Paladins oder Jägers
+		if art == "aura" and not aura and a.vonMir then aura = a end
+	end
+	if siegel then
+		if siegel.ende and siegel.ende > 0 then siegelEnde = siegel.ende end
+		siegelName = siegel.name
+		siegelSpell = siegel.spell or siegelSpell
+		if siegel.icon then siegelIcon = siegel.icon end
+		if siegel.dauer and siegel.dauer > 0 then
+			siegelDauer = siegel.dauer
+			db.siegelDauern = db.siegelDauern or {}
+			db.siegelDauern[siegel.name] = siegel.dauer
+		end
+	else
+		siegelEnde = nil
+	end
+	auraAktiv = aura and aura.name or nil
+	if auraAktiv then db.kenntAura = true end
+	buffsGeprueft = true
+	Vorrat.Buffs(liste)
+	Extra.Buffs(liste)
+	if segen and segen.ende and segen.ende > 0 then
+		segenEnde = segen.ende
+		db.kenntSegen = true
+		segenDauer = (segen.dauer and segen.dauer > 0) and segen.dauer or SEGEN_DAUER
+		segenName = segen.name
+		segenSpell = segen.spell
+		segenIcon = segen.icon
+	else
+		segenEnde, segenName = nil, nil
+	end
+	auraSpell = aura and aura.spell or nil
+	auraIcon = aura and aura.icon or nil
+	if nachUrteilPruefen then
+		nachUrteilPruefen = false
+		Test("Nach Richturteil: Siegel " .. (siegel and "ist noch aktiv." or "ist weg."))
+	end
+	if grund then Test("Nachgeprüft (" .. grund .. "): Siegel " .. (siegel and siegel.name or "keins")
+		.. ", Aura " .. (aura and aura.name or "keine")) end
+end
+
+Extra.Nachpruefen = function() Nachpruefen() end
+
+---------------------------------------------------------------------------
+-- Ereignisse
+---------------------------------------------------------------------------
+local ev = CreateFrame("Frame")
+ev:RegisterEvent("PLAYER_LOGIN")
+ev:SetScript("OnEvent", function(self, event, a1, a2, a3)
+	if event == "PLAYER_LOGIN" then
+		SquaredAwayDB = SquaredAwayDB or {}
+		-- First start: take over the SiegelBogen settings as they are
+		if not SquaredAwayDB.arc and type(SiegelBogenDB) == "table" then
+			local function Kopie(t)
+				local n = {}
+				for k, v in pairs(t) do n[k] = type(v) == "table" and Kopie(v) or v end
+				return n
+			end
+			SquaredAwayDB.arc = Kopie(SiegelBogenDB)
+			Print("SiegelBogen-Einstellungen übernommen.")
+		end
+		SquaredAwayDB.arc = SquaredAwayDB.arc or {}
+		db = SquaredAwayDB.arc
+		-- 0.20.1: learned food buffs could contain scroll buffs; forget them
+		-- once, they are learned again at the next meal
+		if (db.essenBuffsV or 1) < 2 then
+			db.essenBuffs = nil
+			db.essenBuffsV = 2
+		end
+		local geladen = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
+		if geladen and geladen("SiegelBogen") then
+			aus = true
+			f:Hide()
+			Print("SiegelBogen ist noch an. Bitte SiegelBogen im AddOn-Menü ausschalten und neu laden, dann übernimmt Squared Away die Bögen.")
+			return
+		end
+		-- Testmeldungen sind aus (mit /sqa bogen test wieder einschaltbar)
+		if not db.testAus then db.test = false; db.testAus = true end
+		db.ziehen = false -- nach dem Einloggen sind die Bögen immer fest
+		-- Segen-Symbol: neuer Standard rechts unter der Aura; einmalig die
+		-- alte, von Hand gesetzte Stelle löschen (sie entspricht dem neuen Standard)
+		if not db.steinStandard3 then
+			db.steinX, db.steinY = nil, nil
+			db.steinStandard3 = true
+		end
+		if not db.siegelStandard2 then
+			db.siegelX, db.siegelY = nil, nil
+			db.siegelStandard2 = true
+		end
+		if not db.segenStandard2 then
+			db.segenX, db.segenY = nil, nil
+			db.segenStandard2 = true
+		end
+		-- Standardgröße 250 (vorher 160, davor 110)
+		if not db.radius or db.radius == 110 then db.radius = 250 end
+		db.x = db.x or 0
+		-- Standardhöhe jetzt +30 (etwas über der Mitte); die alte -20 wird mitgenommen
+		if db.y == nil or (db.y == -20 and db.x == 0) then db.y = 30 end
+		Extra.Pruefen()
+		Layout()
+		if ns.ArcMinimap then ns.ArcMinimap() end
+		self:RegisterEvent("SPELLS_CHANGED")
+		self:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+		self:RegisterUnitEvent("UNIT_AURA", "player")
+		self:RegisterEvent("PLAYER_REGEN_ENABLED")
+		self:RegisterEvent("PLAYER_REGEN_DISABLED")
+		self:RegisterEvent("PLAYER_DEAD")
+		self:RegisterEvent("PLAYER_ALIVE")
+		self:RegisterEvent("PLAYER_UNGHOST")
+		self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+		self:RegisterUnitEvent("UNIT_INVENTORY_CHANGED", "player")
+		-- Stein außerhalb des Kampfes regelmäßig nachlesen
+		C_Timer.NewTicker(2, function() if not ImKampf() then SteinLesen() end end)
+		C_Timer.After(2, function() Nachpruefen() end)
+
+	elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+		local spellID = a3
+		if Geheim(spellID) then
+			Test("Zauber-Meldung ist gesperrt (Kampf: " .. (ImKampf() and "ja" or "nein") .. "). Weg 2 geht so nicht.")
+			return
+		end
+		Vorrat.Verbunden(spellID)
+		Vorrat.Getrunken(spellID)
+		if not ImKampf() then Vorrat.Gegessen(spellID) end
+		local stein = SteinZuZauber(spellID)
+		if stein then
+			steinItem = stein
+			Test("Stein benutzt: " .. (ItemName(stein) or stein))
+			C_Timer.After(0.5, SteinLesen)
+			return
+		end
+		local name = SpellName(spellID)
+		if Extra.Zauber(spellID, name) then return end
+		if Geheim(name) then Test("Zaubername ist gesperrt."); return end
+		local art = Art(name)
+		if not art then return end
+		Test(("Erkannt: %s (ID %s), Kampf: %s"):format(name, tostring(spellID), ImKampf() and "ja" or "nein"))
+		if art == "siegel" then
+			siegelDauer = (db.siegelDauern and db.siegelDauern[name]) or SIEGEL_DAUER
+			siegelEnde = GetTime() + siegelDauer
+			siegelName = name
+			siegelSpell = spellID
+			if C_Spell and C_Spell.GetSpellTexture then
+				local ok, t = pcall(C_Spell.GetSpellTexture, spellID)
+				if ok and t and not Geheim(t) then siegelIcon = t end
+			end
+		elseif art == "aura" then
+			auraAktiv = name
+			db.kenntAura = true
+			auraSpell = spellID
+			auraIcon = nil
+			if C_Spell and C_Spell.GetSpellTexture then
+				local ok, t = pcall(C_Spell.GetSpellTexture, spellID)
+				if ok and not Geheim(t) then auraIcon = t end
+			end
+		elseif art == "segen" then
+			-- auf dich selbst? Außerhalb des Kampfes prüfen wir gleich nach,
+			-- im Kampf zählt es, wenn kein freundliches anderes Ziel gewählt ist
+			if ImKampf() then
+				local aufMich = not UnitExists("target") or UnitIsUnit("target", "player")
+					or not UnitIsFriend("player", "target")
+				if aufMich then
+					segenEnde = GetTime() + (segenDauer or SEGEN_DAUER)
+					segenName = name
+					db.kenntSegen = true
+					segenSpell = spellID
+					if C_Spell and C_Spell.GetSpellTexture then
+						local ok, t = pcall(C_Spell.GetSpellTexture, spellID)
+						if ok and not Geheim(t) then segenIcon = t end
+					end
+				end
+			else
+				C_Timer.After(0.4, function() Nachpruefen() end)
+			end
+		elseif art == "urteil" then
+			nachUrteilPruefen = true
+			if not ImKampf() then C_Timer.After(0.5, function() Nachpruefen() end) end
+		end
+
+	elseif event == "SPELLS_CHANGED" then
+		Extra.Pruefen()
+		if not ImKampf() then Layout() end
+
+	elseif event == "UNIT_AURA" then
+		if not ImKampf() then Nachpruefen() end
+
+	elseif event == "PLAYER_EQUIPMENT_CHANGED" or event == "UNIT_INVENTORY_CHANGED" then
+		if not ImKampf() then SteinLesen() end
+
+	elseif event == "PLAYER_REGEN_ENABLED" then
+		C_Timer.After(0.5, function() Nachpruefen("Kampfende") end)
+
+	elseif event == "PLAYER_DEAD" then
+		siegelEnde, auraAktiv, auraSpell, auraIcon = nil, nil, nil, nil
+		segenEnde, segenName = nil, nil
+		Extra.Tot()
+
+	elseif event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
+		C_Timer.After(1, function() Nachpruefen() end)
+	end
+end)
+
+---------------------------------------------------------------------------
+-- Klick auf Essen, Rüstungsset, Werte-Buff oder Waffe benutzt den Gegenstand
+-- Unsichtbare sichere Knöpfe liegen über den Symbolen. Sie hängen bewusst nicht
+-- an den Symbolen selbst, damit Bögen und Symbole im Kampf frei bleiben.
+-- Sie werden nur außerhalb des Kampfes neu gesetzt.
+---------------------------------------------------------------------------
+do
+	local knoepfe = {}
+
+	-- art: "item" (Gegenstand benutzen) oder "spell" (Fähigkeit wirken)
+	local function KlickKnopf(symbol, ziel, art, einheit)
+		art = art or "item"
+		local b = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+		b:SetFrameStrata(symbol:GetFrameStrata())
+		b:SetFrameLevel(symbol:GetFrameLevel() + 5)
+		b:RegisterForClicks("AnyUp", "AnyDown")
+		b:SetAttribute("type1", art)
+		-- Umschalt + Klick benutzt nichts (Umschalt + ziehen verschiebt das Symbol)
+		b:SetAttribute("shift-type1", "nichts")
+		if einheit then b:SetAttribute("unit1", einheit) end
+		local hell = b:CreateTexture(nil, "HIGHLIGHT")
+		hell:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
+		hell:SetBlendMode("ADD")
+		hell:SetAllPoints()
+		b:RegisterForDrag("LeftButton")
+		b:SetScript("OnEnter", function(self)
+			local h = symbol:GetScript("OnEnter")
+			if h then h(symbol) end
+			if self.itemName then
+				GameTooltip:AddLine(" ")
+				GameTooltip:AddLine("Klick: " .. self.itemName .. self.zusatz, 0.5, 0.83, 1)
+			elseif not InCombatLockdown() and art == "item" then
+				GameTooltip:AddLine(" ")
+				GameTooltip:AddLine("Nichts Passendes in der Tasche zum Benutzen.", 0.6, 0.6, 0.6)
+			end
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		-- Umschalt + ziehen an das Symbol weitergeben
+		b:SetScript("OnDragStart", function()
+			local h = symbol:GetScript("OnDragStart")
+			if h then h(symbol) end
+		end)
+		b:SetScript("OnDragStop", function()
+			local h = symbol:GetScript("OnDragStop")
+			if h then h(symbol) end
+		end)
+		b:Hide()
+		knoepfe[#knoepfe + 1] = { knopf = b, symbol = symbol, ziel = ziel, art = art }
+	end
+
+	-- Essen
+	KlickKnopf(Vorrat.essen, function()
+		local id = Vorrat.EssenZiel()
+		if id then return id, nil, " essen (" .. (GetItemCountFn(id) or 0) .. " dabei)" end
+	end)
+	-- Rüstungsset: auf den ersten Platz ohne Set
+	KlickKnopf(Vorrat.set, function()
+		local id, slot, platz = Vorrat.SetZiel()
+		if id then return id, slot, " auf " .. platz end
+	end)
+	-- Werte-Buff: für den ersten fehlenden Wert
+	KlickKnopf(Vorrat.werte, function()
+		local id, wert = Vorrat.WerteZiel()
+		if id then return id, nil, " benutzen (" .. wert .. ")" end
+	end)
+	-- Heiltrank: trinken
+	KlickKnopf(Vorrat.trank, function()
+		local id = Vorrat.TrankZiel()
+		if id then return id, nil, " trinken (" .. (GetItemCountFn(id) or 0) .. " dabei)" end
+	end)
+	-- Verband: auf dich selbst
+	KlickKnopf(Vorrat.verband, function()
+		local id = Vorrat.VerbandZiel()
+		if id then return id, nil, " auf dich (" .. (GetItemCountFn(id) or 0) .. " dabei)" end
+	end, "item", "player")
+	-- Paladin: Klick wirkt das zuletzt benutzte Siegel, die Aura, den Segen (auf dich)
+	if istPaladin then
+		KlickKnopf(siegelKnopf, function()
+			if siegelSpell then db.letztesSiegel = siegelSpell end
+			return db.letztesSiegel
+		end, "spell")
+		KlickKnopf(auraKnopf, function()
+			if auraSpell then db.letzteAura = auraSpell end
+			return db.letzteAura
+		end, "spell")
+		KlickKnopf(segenKnopf, function()
+			if segenSpell then db.letzterSegen = segenSpell end
+			return db.letzterSegen
+		end, "spell", "player")
+	end
+
+	-- Ruhestein
+	KlickKnopf(Vorrat.heim, function()
+		if (GetItemCountFn(Vorrat.RUHESTEIN) or 0) > 0 then return Vorrat.RUHESTEIN, nil, " benutzen" end
+	end)
+	-- Waffe: bester Stein aus der Tasche auf die Haupthand
+	KlickKnopf(steinKnopf, function()
+		local art = Schneide()
+		if not art then return end
+		local id = BesterStein(art)
+		if id and (GetItemCountFn(id) or 0) > 0 then return id, 16, " auf die Waffe" end
+	end)
+
+	-- Elunes Licht, Schlachtruf: Klick wirkt die Fähigkeit
+	for _, e in ipairs(Extra.Eintraege) do
+		KlickKnopf(e.knopf, function()
+			if e.spell then return e.spell end
+		end, "spell")
+	end
+
+	local function Aktualisieren()
+		if InCombatLockdown() then return end
+		if aus then
+			for _, k in ipairs(knoepfe) do k.knopf:Hide() end
+			return
+		end
+		local uiScale = UIParent:GetEffectiveScale()
+		for _, k in ipairs(knoepfe) do
+			local b, s = k.knopf, k.symbol
+			if s:IsVisible() and s:GetCenter() then
+				local x, y = s:GetCenter()
+				local sc = s:GetEffectiveScale() / uiScale
+				b:ClearAllPoints()
+				b:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x * sc, y * sc)
+				b:SetSize(s:GetWidth() * sc, s:GetHeight() * sc)
+				local id, slot, zusatz = k.ziel()
+				if k.art == "spell" then
+					local name = id and SpellName(id)
+					if name and not Geheim(name) then
+						b:SetAttribute("spell1", name)
+						b.itemName = name
+						b.zusatz = " wirken"
+					else
+						b:SetAttribute("spell1", nil)
+						b.itemName = nil
+					end
+				elseif id then
+					b:SetAttribute("item1", "item:" .. id)
+					b:SetAttribute("target-slot", slot)
+					b.itemName = ItemName(id) or ("Gegenstand " .. id)
+					b.zusatz = zusatz or ""
+				else
+					b:SetAttribute("item1", nil)
+					b:SetAttribute("target-slot", nil)
+					b.itemName = nil
+				end
+				b:Show()
+			else
+				b:Hide()
+			end
+		end
+	end
+
+	-- Regelmäßig außerhalb des Kampfes nachziehen (Position, Taschen, Buffs)
+	C_Timer.NewTicker(0.5, Aktualisieren)
+end
+
+---------------------------------------------------------------------------
+-- /sqa bogen (oder /sqa arc)
+---------------------------------------------------------------------------
+-- English and German words for the same command
+local BEFEHLE = {
+	move = "ziehen", size = "groesse", ["größe"] = "groesse", up = "hoch", down = "runter",
+	left = "links", right = "rechts", alpha = "deckkraft", opacity = "deckkraft",
+	transparenz = "deckkraft", warning = "warnung", icons = "symbol",
+	skill = "fertigkeit", ["waffenfertigkeit"] = "fertigkeit",
+}
+ns.ArcCommand = function(msg)
+	if not db then return end
+	if aus then Print("SiegelBogen ist noch an. Bitte ausschalten und neu laden."); return end
+	local befehl, rest = (msg or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")
+	befehl = BEFEHLE[befehl] or befehl
+	if befehl == "test" then
+		db.test = not db.test
+		Print("Testmeldungen " .. (db.test and "an." or "aus."))
+	elseif befehl == "ziehen" then
+		db.ziehen = not db.ziehen
+		if db.ziehen then griff:Show() else griff:Hide() end
+		Print(db.ziehen and "Bögen sichtbar. Am gelben Griff in der Mitte ziehen, beim Loslassen werden sie festgemacht."
+			or "Bögen festgemacht.")
+	elseif befehl == "groesse" or befehl == "größe" then
+		local n = tonumber(rest)
+		if not n or n < 60 or n > 300 then Print("So geht's: /sqa bogen groesse 250 (zwischen 60 und 300)"); return end
+		db.radius = n
+		Layout()
+		Print("Größe: " .. n)
+	elseif befehl == "x" or befehl == "y" then
+		local n = tonumber(rest)
+		if not n or n < -1000 or n > 1000 then
+			Print("So geht's: /sqa bogen " .. befehl .. " 40   (" .. (befehl == "x" and "minus = links, plus = rechts" or "minus = tiefer, plus = höher") .. ")")
+			return
+		end
+		db[befehl] = n
+		Layout()
+		Print(("Position: x %d, y %d"):format(db.x, db.y))
+	elseif befehl == "hoch" or befehl == "runter" or befehl == "links" or befehl == "rechts" then
+		local schritt = tonumber(rest) or 10
+		if befehl == "hoch" then db.y = db.y + schritt
+		elseif befehl == "runter" then db.y = db.y - schritt
+		elseif befehl == "links" then db.x = db.x - schritt
+		else db.x = db.x + schritt end
+		Layout()
+		Print(("Position: x %d, y %d"):format(db.x, db.y))
+	elseif befehl == "deckkraft" or befehl == "transparenz" or befehl == "alpha" then
+		local n = tonumber((rest or ""):match("%d+"))
+		if not n or n < 10 or n > 100 then
+			Print("So geht's: /sqa bogen deckkraft 60   (10 = fast durchsichtig, 100 = voll). Jetzt: " .. (db.deckkraft or 100))
+			return
+		end
+		db.deckkraft = n
+		Print("Deckkraft der Bögen: " .. n .. " %")
+	elseif befehl == "warnung" then
+		db.warnung = (db.warnung == false) and true or false
+		Print("Warnung bei fehlender Aura oder fehlendem Segen: " .. (db.warnung and "an" or "aus"))
+	elseif befehl == "fertigkeit" then
+		-- Prüfung: was liefert das Spiel zur Waffenfertigkeit?
+		local id = GetInventoryItemID("player", 16)
+		local classID, subID
+		if id and GetItemInfoInstantFn then classID, subID = select(6, GetItemInfoInstantFn(id)) end
+		Print("Waffe: " .. tostring(id and ItemName(id) or "keine") .. " (Klasse " .. tostring(classID) .. ", Unterklasse " .. tostring(subID) .. ")")
+		local cs = C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID
+		Print("C_SkillInfo.GetSkillLineInfoByID: " .. type(cs))
+		if cs and subID and FERTIGKEIT_LINIE[subID] then
+			local ok, a1, a2, a3, a4 = pcall(cs, FERTIGKEIT_LINIE[subID])
+			Print("Linie " .. FERTIGKEIT_LINIE[subID] .. ": " .. (ok and (tostring(a1) .. ", " .. tostring(a2) .. ", " .. tostring(a3) .. ", " .. tostring(a4)) or "Fehler"))
+		end
+		Print("GetNumSkillLines: " .. type(GetNumSkillLines) .. ", GetSkillLineInfo: " .. type(GetSkillLineInfo))
+		if GetNumSkillLines and GetSkillLineInfo then
+			local ok, n = pcall(GetNumSkillLines)
+			Print("Zeilen: " .. tostring(ok and n or "Fehler"))
+			for i = 1, (ok and tonumber(n) or 0) do
+				local ok2, name, header, expanded, rang, temp, mod, max = pcall(GetSkillLineInfo, i)
+				if ok2 then
+					print(("  %d: %s%s %s/%s"):format(i, tostring(name), header and " (Überschrift" .. (expanded and ", offen)" or ", zu)") or "", tostring(rang), tostring(max)))
+				end
+			end
+		end
+		fertigkeitZeit = 0
+		local fk = WaffenFertigkeit()
+		Print("Erkannt: " .. (fk and (fk.name .. " " .. fk.rang .. "/" .. fk.max) or "nichts"))
+	elseif befehl == "symbol" then
+		db.iconX, db.iconY, db.segenX, db.segenY, db.siegelX, db.siegelY, db.steinX, db.steinY = nil, nil, nil, nil, nil, nil, nil, nil
+		db.essenX, db.essenY, db.setX, db.setY, db.werteX, db.werteY, db.heimX, db.heimY = nil, nil, nil, nil, nil, nil, nil, nil
+		db.verbandX, db.verbandY, db.trankX, db.trankY = nil, nil, nil, nil
+		Layout()
+		Print("Symbole zurück: Aura 7:30, Segen rechts darunter, Siegel links darüber, ab 9 Uhr Waffe, Essen, Sets, Werte, Ruhestein; Verband bei 5 Uhr, Heiltrank darüber.")
+	elseif befehl == "reset" then
+		db.x, db.y, db.radius = 0, 30, 250
+		db.iconX, db.iconY, db.segenX, db.segenY, db.siegelX, db.siegelY, db.steinX, db.steinY = nil, nil, nil, nil, nil, nil, nil, nil
+		db.essenX, db.essenY, db.setX, db.setY, db.werteX, db.werteY, db.heimX, db.heimY = nil, nil, nil, nil, nil, nil, nil, nil
+		db.verbandX, db.verbandY, db.trankX, db.trankY = nil, nil, nil, nil
+		Layout()
+		Print("Position und Größe zurückgesetzt.")
+	else
+		Print("Befehle:")
+		print("  /sqa bogen ziehen   Bögen zeigen und verschieben (nochmal: festmachen)")
+		print("  /sqa bogen groesse <60-300>   Größe des Bogens")
+		print("  /sqa bogen x <Zahl> | /sqa bogen y <Zahl>   Position genau setzen (y plus = höher)")
+		print("  /sqa bogen hoch | runter | links | rechts [Schritt]   um 10 (oder Schritt) verschieben")
+		print("  /sqa bogen symbol   Symbole zurück: Aura 7:30, Segen rechts darunter, Siegel links darüber (verschieben: Umschalt + ziehen)")
+		print("  /sqa bogen deckkraft <10-100>   Deckkraft der Bögen in Prozent")
+		print("  /sqa bogen warnung   Blinken und Meldung bei fehlender Aura oder fehlendem Segen an/aus")
+		print("  /sqa bogen reset   Position und Größe zurücksetzen")
+		print("  /sqa bogen test   Testmeldungen im Chat an oder aus")
+	end
+	Zeichnen()
+end
+
+---------------------------------------------------------------------------
+-- Settings and info window for the arcs (/sqa, /sqa config, /sqa info)
+-- Same flat dark look as the hunter settings in Core.lua.
+---------------------------------------------------------------------------
+do
+	local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
+	local ACCENT = { 0.50, 0.83, 1.00 }
+	local KREIS = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
+
+	-- Which icon each switch hides
+	-- left column: item icons in the order they sit on the arc (top to bottom),
+	-- right column: auras, blessings, shouts and the like
+	local SYMBOLE = {
+		{ key = "trank", label = L["Healing potion"], frame = function() return Vorrat.trank end },
+		{ key = "verband", label = L["Bandage"], frame = function() return Vorrat.verband end },
+		{ key = "heim", label = L["Hearthstone"], frame = function() return Vorrat.heim end },
+		{ key = "werte", label = L["Stat buffs"], frame = function() return Vorrat.werte end },
+		{ key = "set", label = L["Armor kits"], frame = function() return Vorrat.set end },
+		{ key = "essen", label = L["Food"], frame = function() return Vorrat.essen end },
+		{ key = "stein", label = L["Weapon stone"], frame = function() return steinKnopf end },
+	}
+	if istPaladin then
+		tinsert(SYMBOLE, { key = "aura", rechts = true, label = L["Aura"], frame = function() return auraKnopf end })
+		tinsert(SYMBOLE, { key = "segen", rechts = true, label = L["Blessing"], frame = function() return segenKnopf end })
+		tinsert(SYMBOLE, { key = "siegel", rechts = true, label = L["Seal"], frame = function() return siegelKnopf end })
+	end
+	for _, e in ipairs(Extra.Eintraege) do
+		tinsert(SYMBOLE, { key = e.key, extra = e, rechts = true, label = e.key == "elune" and L["Elune's Light"] or L["Battle Shout"],
+			frame = function() return e.knopf end })
+	end
+
+	-- Called at the end of Zeichnen: hide the icons that are switched off
+	function ns.ArcSymboleAus()
+		if not db or not db.symbolAus then return end
+		for _, s in ipairs(SYMBOLE) do
+			if db.symbolAus[s.key] then
+				local k = s.frame()
+				if k and k:IsShown() then k:Hide() end
+			end
+		end
+	end
+
+	local function Flach(fr, bg, rand)
+		if not fr.SetBackdrop and BackdropTemplateMixin then Mixin(fr, BackdropTemplateMixin) end
+		if fr.SetBackdrop then
+			fr:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+			fr:SetBackdropColor(unpack(bg))
+			fr:SetBackdropBorderColor(unpack(rand or { 0.22, 0.26, 0.32, 1 }))
+		end
+	end
+
+	local function Fenster(name, breite, hoehe, titelText)
+		local w = CreateFrame("Frame", name, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+		w:SetSize(breite, hoehe)
+		w:SetPoint("CENTER")
+		w:SetFrameStrata("DIALOG")
+		w:SetMovable(true)
+		w:EnableMouse(true)
+		w:RegisterForDrag("LeftButton")
+		w:SetScript("OnDragStart", w.StartMoving)
+		w:SetScript("OnDragStop", w.StopMovingOrSizing)
+		w:SetClampedToScreen(true)
+		Flach(w, { 0.06, 0.07, 0.09, 0.97 })
+		w:Hide()
+		tinsert(UISpecialFrames, name)
+		local leiste = w:CreateTexture(nil, "ARTWORK")
+		leiste:SetColorTexture(0.10, 0.12, 0.15, 1)
+		leiste:SetPoint("TOPLEFT", 1, -1)
+		leiste:SetPoint("TOPRIGHT", -1, -1)
+		leiste:SetHeight(36)
+		local linie = w:CreateTexture(nil, "ARTWORK")
+		linie:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 0.7)
+		linie:SetPoint("TOPLEFT", leiste, "BOTTOMLEFT")
+		linie:SetPoint("TOPRIGHT", leiste, "BOTTOMRIGHT")
+		linie:SetHeight(1)
+		local titel = w:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+		titel:SetPoint("LEFT", leiste, "LEFT", 14, 0)
+		titel:SetTextColor(1, 1, 1)
+		titel:SetText(titelText)
+		local GetMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+		local ver = w:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+		ver:SetPoint("LEFT", titel, "RIGHT", 8, -1)
+		ver:SetText(GetMeta and GetMeta(ADDON, "Version") or "")
+		local zu = CreateFrame("Button", nil, w)
+		zu:SetSize(28, 28)
+		zu:SetPoint("RIGHT", leiste, "RIGHT", -6, 0)
+		zu.text = zu:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+		zu.text:SetPoint("CENTER")
+		zu.text:SetText("X")
+		zu.text:SetTextColor(0.6, 0.6, 0.6)
+		zu:SetScript("OnEnter", function(self) self.text:SetTextColor(1, 1, 1) end)
+		zu:SetScript("OnLeave", function(self) self.text:SetTextColor(0.6, 0.6, 0.6) end)
+		zu:SetScript("OnClick", function() w:Hide() end)
+		return w
+	end
+
+	local function Ueberschrift(w, text, y)
+		local h = w:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+		h:SetPoint("TOPLEFT", 18, y)
+		h:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
+		h:SetText(text:upper())
+		local linie = w:CreateTexture(nil, "ARTWORK")
+		linie:SetColorTexture(0.22, 0.26, 0.32, 1)
+		linie:SetHeight(1)
+		linie:SetPoint("LEFT", h, "RIGHT", 8, 0)
+		linie:SetPoint("RIGHT", w, "RIGHT", -18, 0)
+	end
+
+	local elemente = {} -- refreshed when the window opens
+
+	-- Sliding switch: blue with the knob on the right = on, grey = off
+	local function Schalter(w, label, x, y, get, set)
+		local b = CreateFrame("Button", nil, w)
+		b:SetSize(176, 22)
+		b:SetPoint("TOPLEFT", x, y)
+		local H, B = 14, 28
+		local function Teil(breite)
+			local t = b:CreateTexture(nil, "ARTWORK")
+			t:SetSize(breite, H)
+			return t
+		end
+		local links, mitte, rechts = Teil(H), Teil(B - H), Teil(H)
+		links:SetTexture(KREIS); rechts:SetTexture(KREIS)
+		mitte:SetTexture("Interface\\Buttons\\WHITE8x8")
+		links:SetPoint("LEFT", b, "LEFT", 0, 0)
+		mitte:SetPoint("LEFT", b, "LEFT", H / 2, 0)
+		rechts:SetPoint("LEFT", b, "LEFT", B - H, 0)
+		local knauf = b:CreateTexture(nil, "OVERLAY")
+		knauf:SetTexture(KREIS)
+		knauf:SetSize(H - 4, H - 4)
+		knauf:SetVertexColor(1, 1, 1)
+		local text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		text:SetPoint("LEFT", b, "LEFT", B + 8, 0)
+		text:SetText(label)
+		function b:Auffrischen()
+			local an = get() and true or false
+			local r, g, bl = 0.30, 0.32, 0.36
+			if an then r, g, bl = ACCENT[1] * 0.75, ACCENT[2] * 0.75, ACCENT[3] * 0.9 end
+			for _, t in ipairs({ links, mitte, rechts }) do t:SetVertexColor(r, g, bl) end
+			knauf:ClearAllPoints()
+			knauf:SetPoint("CENTER", b, "LEFT", an and (B - H / 2) or (H / 2), 0)
+			text:SetTextColor(an and 1 or 0.6, an and 1 or 0.6, an and 1 or 0.6)
+		end
+		b:SetScript("OnClick", function(self)
+			set(not get())
+			self:Auffrischen()
+		end)
+		elemente[#elemente + 1] = b
+		return b
+	end
+
+	-- Flat slider with value text on the right
+	local function Regler(w, label, x, y, breite, minV, maxV, schritt, get, set, anzeige)
+		local text = w:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		text:SetPoint("TOPLEFT", x, y)
+		text:SetText(label)
+		local wert = w:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		wert:SetPoint("TOPLEFT", x + breite + 12, y - 18)
+		wert:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
+		local s = CreateFrame("Slider", nil, w, BackdropTemplateMixin and "BackdropTemplate" or nil)
+		s:SetOrientation("HORIZONTAL")
+		s:SetSize(breite, 8)
+		s:SetPoint("TOPLEFT", x, y - 22)
+		Flach(s, { 0.10, 0.11, 0.14, 1 })
+		s:SetThumbTexture("Interface\\Buttons\\WHITE8x8")
+		local daumen = s:GetThumbTexture()
+		daumen:SetSize(10, 16)
+		daumen:SetVertexColor(ACCENT[1], ACCENT[2], ACCENT[3])
+		s:SetMinMaxValues(minV, maxV)
+		s:SetValueStep(schritt)
+		if s.SetObeyStepOnDrag then s:SetObeyStepOnDrag(true) end
+		s:EnableMouseWheel(true)
+		local still = false
+		s:SetScript("OnValueChanged", function(_, v)
+			v = math.floor(v / schritt + 0.5) * schritt
+			wert:SetText(anzeige and anzeige(v) or tostring(v))
+			if not still then set(v) end
+		end)
+		s:SetScript("OnMouseWheel", function(self, d)
+			self:SetValue(math.max(minV, math.min(maxV, self:GetValue() + d * schritt)))
+		end)
+		local e = {}
+		function e:Auffrischen()
+			still = true
+			s:SetValue(get())
+			wert:SetText(anzeige and anzeige(get()) or tostring(get()))
+			still = false
+		end
+		elemente[#elemente + 1] = e
+		return s
+	end
+
+	local function Knopf(w, label, breite)
+		local b = CreateFrame("Button", nil, w, BackdropTemplateMixin and "BackdropTemplate" or nil)
+		b:SetSize(breite, 24)
+		Flach(b, { 0.12, 0.14, 0.18, 1 })
+		b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		b.text:SetPoint("CENTER")
+		b.text:SetText(label)
+		b:SetScript("OnEnter", function(self) self:SetBackdropBorderColor(ACCENT[1], ACCENT[2], ACCENT[3], 1) end)
+		b:SetScript("OnLeave", function(self) self:SetBackdropBorderColor(0.22, 0.26, 0.32, 1) end)
+		return b
+	end
+
+	-----------------------------------------------------------------------
+	-- Settings window
+	-----------------------------------------------------------------------
+	local fenster = Fenster("SquaredAwayArcSettings", 400, 456, "Squared Away")
+
+	Ueberschrift(fenster, L["Arcs"], -52)
+	Regler(fenster, L["Size"], 18, -70, 250, 60, 300, 10,
+		function() return db and db.radius or 250 end,
+		function(v) db.radius = v; Layout() end)
+	Regler(fenster, L["Opacity"], 18, -116, 250, 10, 100, 5,
+		function() return db and db.deckkraft or 100 end,
+		function(v) db.deckkraft = v end,
+		function(v) return v .. " %" end)
+	Schalter(fenster, L["Warning in the middle of the screen"], 18, -164,
+		function() return db and db.warnung ~= false end,
+		function(an) db.warnung = an end)
+	Schalter(fenster, L["Minimap button"], 18, -190,
+		function() return db and not db.minimapAus end,
+		function(an) db.minimapAus = (not an) or nil; if ns.ArcMinimap then ns.ArcMinimap() end end)
+	-- shopping list: open by itself at mailbox and auction house (account-wide)
+	Schalter(fenster, L["Open the shopping list at mailbox and auction house"], 18, -216,
+		function() return not (SquaredAwayDB and SquaredAwayDB.shopAutoAus) end,
+		function(an) SquaredAwayDB = SquaredAwayDB or {}; SquaredAwayDB.shopAutoAus = (not an) or nil end):SetWidth(360)
+
+	local zieh = Knopf(fenster, L["Move"], 112)
+	zieh:SetPoint("TOPLEFT", 18, -250)
+	local function ZiehText() zieh.text:SetText(db and db.ziehen and L["Lock"] or L["Move"]) end
+	zieh:SetScript("OnClick", function()
+		db.ziehen = not db.ziehen
+		if db.ziehen then griff:Show() else griff:Hide() end
+		ZiehText()
+	end)
+	local mitte = Knopf(fenster, L["Reset position"], 120)
+	mitte:SetPoint("LEFT", zieh, "RIGHT", 8, 0)
+	mitte:SetScript("OnClick", function()
+		db.x, db.y, db.radius = 0, 30, 250
+		Layout()
+		for _, e in ipairs(elemente) do e:Auffrischen() end
+	end)
+	local symZurueck = Knopf(fenster, L["Reset icons"], 120)
+	symZurueck:SetPoint("LEFT", mitte, "RIGHT", 8, 0)
+	symZurueck:SetScript("OnClick", function()
+		for _, k in ipairs({ "icon", "segen", "siegel", "stein", "essen", "set", "werte", "heim", "verband", "trank", "elune", "schlachtruf" }) do
+			db[k .. "X"], db[k .. "Y"] = nil, nil
+		end
+		Layout()
+	end)
+
+	-- Icon switches: built when the window opens the first time, because only
+	-- then we know whether you have Battle Shout or Elune's Light
+	Ueberschrift(fenster, L["Icons"], -294)
+	local gebaut = false
+	local function SymbolSchalterBauen()
+		if gebaut then return end
+		gebaut = true
+		local reihe = { [0] = 0, [1] = 0 }
+		for _, sy in ipairs(SYMBOLE) do
+			if not sy.extra or sy.extra.spell then
+				local spalte = sy.rechts and 1 or 0
+				local zeile = reihe[spalte]
+				reihe[spalte] = zeile + 1
+				Schalter(fenster, sy.label, 18 + spalte * 186, -312 - zeile * 26,
+					function() return not (db and db.symbolAus and db.symbolAus[sy.key]) end,
+					function(an)
+						db.symbolAus = db.symbolAus or {}
+						db.symbolAus[sy.key] = (not an) or nil
+					end)
+			end
+		end
+		local zeilen = math.max(reihe[0], reihe[1])
+		local hinweis = fenster:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+		hinweis:SetPoint("TOPLEFT", 18, -316 - zeilen * 26)
+		hinweis:SetPoint("RIGHT", fenster, "RIGHT", -18, 0)
+		hinweis:SetJustifyH("LEFT")
+		hinweis:SetText(L["Move a single icon: Shift + drag it."])
+		fenster:SetHeight(394 + zeilen * 26)
+	end
+
+	local info = Knopf(fenster, L["Info"], 112)
+	info:SetPoint("BOTTOMLEFT", 18, 16)
+	local liste = Knopf(fenster, L["Shopping list"], 120)
+	liste:SetPoint("LEFT", info, "RIGHT", 8, 0)
+	liste:SetScript("OnClick", function()
+		if ns.ToggleShopping and SquaredAwayDB and SquaredAwayDB.shopList then
+			ns.ToggleShopping()
+		else
+			Print(L["The shopping list is made on your hunter."])
+		end
+	end)
+
+	fenster:SetScript("OnShow", function()
+		SymbolSchalterBauen()
+		for _, e in ipairs(elemente) do e:Auffrischen() end
+		ZiehText()
+	end)
+
+	-----------------------------------------------------------------------
+	-- Minimap button: left-click arcs on/off, right-click settings,
+	-- Shift + right-click info, drag to move
+	-----------------------------------------------------------------------
+	local mm
+	local function MinimapSetzen()
+		if not mm then return end
+		local a = math.rad(db.minimapWinkel or 200)
+		local r = (Minimap:GetWidth() / 2) + 5
+		mm:ClearAllPoints()
+		mm:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * r, math.sin(a) * r)
+		mm:SetShown(not db.minimapAus)
+	end
+	function ns.ArcMinimap()
+		if not db or not Minimap then return end
+		if mm then MinimapSetzen(); return end
+		local b = CreateFrame("Button", "SquaredAwayMinimapButton", Minimap)
+		b:SetSize(31, 31)
+		b:SetFrameStrata("MEDIUM")
+		b:SetFrameLevel(8)
+		b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+		b:RegisterForDrag("LeftButton")
+		b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+		local bg = b:CreateTexture(nil, "BACKGROUND")
+		bg:SetSize(20, 20)
+		bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+		bg:SetPoint("TOPLEFT", 7, -5)
+		local icon = b:CreateTexture(nil, "ARTWORK")
+		icon:SetSize(18, 18)
+		icon:SetPoint("TOPLEFT", 7, -6)
+		icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+		icon:SetTexture("Interface\\Icons\\INV_Misc_Bag_08")
+		local rand = b:CreateTexture(nil, "OVERLAY")
+		rand:SetSize(53, 53)
+		rand:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+		rand:SetPoint("TOPLEFT")
+		b:SetScript("OnClick", function(_, maus)
+			if maus == "RightButton" then
+				if IsShiftKeyDown() then ns.ArcInfo() else ns.ArcSettings() end
+			else
+				db.bogenAus = (not db.bogenAus) or nil
+				if not db.bogenAus then Zeichnen() end
+			end
+		end)
+		b:SetScript("OnDragStart", function(self)
+			self:SetScript("OnUpdate", function()
+				local mx, my = Minimap:GetCenter()
+				local px, py = GetCursorPosition()
+				local sc = Minimap:GetEffectiveScale()
+				local atan2 = math.atan2 or math.atan
+				db.minimapWinkel = math.deg(atan2(py / sc - my, px / sc - mx))
+				MinimapSetzen()
+			end)
+		end)
+		b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+		b:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+			GameTooltip:AddLine("Squared Away", 1, 1, 1)
+			GameTooltip:AddLine(db.bogenAus and L["Left-click: show the arcs"] or L["Left-click: hide the arcs"], 0.8, 0.8, 0.8)
+			GameTooltip:AddLine(L["Right-click: settings"], 0.8, 0.8, 0.8)
+			GameTooltip:AddLine(L["Shift + right-click: info"], 0.8, 0.8, 0.8)
+			GameTooltip:AddLine(L["Drag: move this button"], 0.6, 0.6, 0.6)
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		mm = b
+		MinimapSetzen()
+	end
+
+	function ns.ArcSettings()
+		if fenster:IsShown() then fenster:Hide() else fenster:Show() end
+	end
+
+	-----------------------------------------------------------------------
+	-- Info window: what the arcs and icons mean
+	-----------------------------------------------------------------------
+	local infoFenster = Fenster("SquaredAwayArcInfo", 520, 520, L["Squared Away: info"])
+	-- scrolling text with a slider on the right
+	local scroll = CreateFrame("ScrollFrame", nil, infoFenster)
+	scroll:SetPoint("TOPLEFT", 18, -50)
+	scroll:SetPoint("BOTTOMRIGHT", -36, 52)
+	local inhalt = CreateFrame("Frame", nil, scroll)
+	inhalt:SetSize(520 - 18 - 36, 10)
+	scroll:SetScrollChild(inhalt)
+	local text = inhalt:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	text:SetPoint("TOPLEFT", 0, 0)
+	text:SetWidth(520 - 18 - 36 - 4)
+	text:SetJustifyH("LEFT")
+	text:SetJustifyV("TOP")
+	text:SetSpacing(3)
+	local leiste = CreateFrame("Slider", nil, infoFenster, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	leiste:SetOrientation("VERTICAL")
+	leiste:SetWidth(8)
+	leiste:SetPoint("TOPRIGHT", -16, -52)
+	leiste:SetPoint("BOTTOMRIGHT", -16, 54)
+	Flach(leiste, { 0.10, 0.11, 0.14, 1 })
+	leiste:SetThumbTexture("Interface\\Buttons\\WHITE8x8")
+	local daumen = leiste:GetThumbTexture()
+	daumen:SetSize(8, 40)
+	daumen:SetVertexColor(ACCENT[1], ACCENT[2], ACCENT[3])
+	leiste:SetMinMaxValues(0, 1)
+	leiste:SetValueStep(1)
+	leiste:SetValue(0)
+	leiste:SetScript("OnValueChanged", function(_, v) scroll:SetVerticalScroll(v) end)
+	local function Rad(_, d)
+		local _, max = leiste:GetMinMaxValues()
+		leiste:SetValue(math.max(0, math.min(max, leiste:GetValue() - d * 40)))
+	end
+	scroll:EnableMouseWheel(true)
+	scroll:SetScript("OnMouseWheel", Rad)
+	leiste:EnableMouseWheel(true)
+	leiste:SetScript("OnMouseWheel", Rad)
+	local function Bereich()
+		local h = text:GetStringHeight() + 8
+		inhalt:SetHeight(h)
+		local max = math.max(0, h - scroll:GetHeight())
+		leiste:SetMinMaxValues(0, max)
+		leiste:SetShown(max > 0)
+		if leiste:GetValue() > max then leiste:SetValue(max) end
+	end
+	local blau = "|cff7fd4ff"
+	-- built when the window opens: only what this character has
+	local function InfoText()
+		local z = {}
+		local function Add(t) z[#z + 1] = t end
+		local extras = {}
+		for _, e in ipairs(Extra.Eintraege) do
+			if e.spell then extras[#extras + 1] = e.key == "elune" and L["Elune's Light"] or L["Battle Shout"] end
+		end
+		if istPaladin or #extras > 0 then
+			Add(blau .. L["Arcs"] .. "|r")
+			if istPaladin then
+				Add(L["Paladin: outer arc = seal, middle = aura (blue on, red missing), inner = blessing."])
+			end
+			for _, e in ipairs(Extra.Eintraege) do
+				if e.spell and e.key == "schlachtruf" then
+					Add(L["Battle Shout: the arc counts down while it runs and turns red when it is missing."])
+				elseif e.spell and e.key == "elune" then
+					Add(L["Elune's Light: the arc counts down while it runs, then a grey arc counts up the cooldown."])
+				end
+			end
+			Add(" ")
+		end
+		Add(blau .. L["Icons"] .. "|r")
+		Add(L["Green border: active or ready. Red border: missing or on cooldown."])
+		Add(L["The number at the bottom is the time left in minutes."])
+		Add(L["In combat the icons turn grey but stay clickable."])
+		Add(" ")
+		Add(blau .. L["Clicks"] .. "|r")
+		Add(L["Food and stat buffs: uses the item you used last, or the best one in your bags."])
+		Add(L["Armor kits: puts the best kit on the first slot without one."])
+		Add(L["Weapon: puts the best stone on your main hand."])
+		Add(L["Hearthstone: uses it."])
+		Add(L["Bandage: puts it on you."])
+		Add(L["Healing potion: drinks it."])
+		local zauber = {}
+		if istPaladin then zauber = { L["Seal"], L["Aura"], L["Blessing"] } end
+		for _, n in ipairs(extras) do zauber[#zauber + 1] = n end
+		if #zauber > 0 then
+			Add(table.concat(zauber, ", ") .. ": " .. L["casts the one you used last."])
+		end
+		Add(L["In combat a click uses what was set before the fight."])
+		Add(" ")
+		Add(blau .. L["Commands"] .. "|r")
+		Add(L["/sqa   this window"])
+		Add(L["/sqa info   this info"])
+		Add(L["/sqa arc help   all arc commands"])
+		Add(" ")
+		Add(blau .. L["Minimap button"] .. "|r")
+		Add(L["Left-click: show or hide the arcs"])
+		Add(L["Right-click: settings"])
+		Add(L["Shift + right-click: this info"])
+		Add(L["Drag: move the button"])
+		text:SetText(table.concat(z, "\n"))
+	end
+	infoFenster:SetScript("OnShow", function() InfoText(); C_Timer.After(0, Bereich) end)
+	local zurueck = Knopf(infoFenster, L["Settings"], 112)
+	zurueck:SetPoint("BOTTOMLEFT", 18, 16)
+	zurueck:SetScript("OnClick", function() infoFenster:Hide(); fenster:Show() end)
+	info:SetScript("OnClick", function() fenster:Hide(); infoFenster:Show() end)
+
+	function ns.ArcInfo()
+		if infoFenster:IsShown() then infoFenster:Hide() else infoFenster:Show() end
+	end
+end

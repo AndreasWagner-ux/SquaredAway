@@ -96,11 +96,23 @@ end
 
 -- Calls fn(name, icon, spellId) for each buff; stops and returns
 -- true, expirationTime, name when fn returns true.
+-- On the modern engine buffs can be secret (mostly in combat). Reading them
+-- then raises an error, so this checks first, catches the error if it still
+-- happens and returns false, nil, nil, true ("can't tell right now").
 local function FindBuff(fn)
     if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+        if C_Secrets and C_Secrets.ShouldAurasBeSecret then
+            local ok, secret = pcall(C_Secrets.ShouldAurasBeSecret)
+            if ok and secret then return false, nil, nil, true end
+        end
         for i = 1, 40 do
-            local aura = C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
+            local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+            if not ok then return false, nil, nil, true end
             if not aura then break end
+            if issecretvalue and (issecretvalue(aura.name) or issecretvalue(aura.icon)
+                or issecretvalue(aura.spellId) or issecretvalue(aura.expirationTime)) then
+                return false, nil, nil, true
+            end
             if fn(aura.name, aura.icon, aura.spellId) then return true, aura.expirationTime, aura.name end
         end
     else
@@ -1314,7 +1326,10 @@ local function UpdateAspect()
     local show = false
     if db and isHunter and Shown("aspect") and not UnitIsDeadOrGhost("player")
         and not (UnitOnTaxi and UnitOnTaxi("player")) and KnowsAspect() then
-        show = not ActiveAspect()
+        local active, _, _, unknown = ActiveAspect()
+        -- buffs secret right now (combat): keep the reminder as it is
+        if unknown then return end
+        show = not active
     end
     if show then
         aspectAlert:Show()
@@ -1325,11 +1340,73 @@ local function UpdateAspect()
     end
 end
 
+----------------------------------------------------------------------
+-- Pet passive reminder (hunters): flashing text below the aspect reminder
+-- while you are in a dungeon or raid and your pet is not on Passive.
+-- Out of combat only, so it never gets in the way during a fight.
+----------------------------------------------------------------------
+
+do
+    local alert = CreateFrame("Frame", "SquaredAwayPetPassiveAlert", UIParent)
+    alert:SetSize(500, 50)
+    alert:SetPoint("CENTER", UIParent, "CENTER", 0, 70)
+    alert:SetFrameStrata("HIGH")
+    alert:Hide()
+
+    local text = alert:CreateFontString(nil, "OVERLAY")
+    text:SetFont(STANDARD_TEXT_FONT, 28, "THICKOUTLINE")
+    text:SetPoint("CENTER")
+    text:SetTextColor(1, 0.82, 0.1)
+    text:SetText(L["Set your pet to Passive!"])
+
+    local flash = alert:CreateAnimationGroup()
+    flash:SetLooping("BOUNCE")
+    local fade = flash:CreateAnimation("Alpha")
+    fade:SetFromAlpha(1)
+    fade:SetToAlpha(0.15)
+    fade:SetDuration(0.6)
+
+    -- true = Passive, false = another mode, nil = pet bar not ready yet
+    local function PetIsPassive()
+        if not GetPetActionInfo then return nil end
+        for i = 1, NUM_PET_ACTION_SLOTS or 10 do
+            local name, _, _, isActive = GetPetActionInfo(i)
+            if name == "PET_MODE_PASSIVE" then return isActive and true or false end
+        end
+        return nil
+    end
+
+    local function InGroupInstance()
+        if not IsInInstance then return false end
+        local inside, kind = IsInInstance()
+        return inside and (kind == "party" or kind == "raid")
+    end
+
+    -- stored on the aspect frame to stay under Lua's local limit
+    aspectAlert.UpdatePetPassive = function()
+        local show = false
+        if db and isHunter and Shown("petpassive") and InGroupInstance()
+            and not (InCombatLockdown() or UnitAffectingCombat("player"))
+            and not UnitIsDeadOrGhost("player")
+            and UnitExists("pet") and not UnitIsDead("pet") then
+            show = PetIsPassive() == false
+        end
+        if show then
+            alert:Show()
+            if not flash:IsPlaying() then flash:Play() end
+        else
+            flash:Stop()
+            alert:Hide()
+        end
+    end
+end
+
 local RefreshDB -- database window refresh, set further down
 
 local function Update()
     if not db then return end
     UpdateAspect()
+    aspectAlert.UpdatePetPassive()
     if RefreshDB then RefreshDB() end
     if InCombatLockdown() or UnitAffectingCombat("player") then
         for _, e in ipairs(buttons) do e.button:Hide() end
@@ -1451,7 +1528,7 @@ end
 
 local settings = CreateFrame("Frame", "SquaredAwaySettings", UIParent,
     BackdropTemplateMixin and "BackdropTemplate" or nil)
-settings:SetSize(400, 616)
+settings:SetSize(400, 666)
 settings:SetPoint("CENTER")
 settings:SetFrameStrata("DIALOG")
 settings:SetMovable(true)
@@ -1624,6 +1701,7 @@ Toggle(L["Sharpening stone"], 210, -118, ShowToggle("stone"))
 -- reminders
 Heading(L["Reminders"], -180)
 Toggle(L["Flash \"No aspect active!\""], 18, -198, ShowToggle("aspect")):SetWidth(360)
+Toggle(L["Flash \"Set your pet to Passive!\" in dungeons"], 18, -222, ShowToggle("petpassive")):SetWidth(360)
 
 -- ammo
 local function AmmoInfo()
@@ -1637,11 +1715,11 @@ local function StackText(n, stack, kind)
     return (kind == "bullet" and L["%d stacks (%d bullets)"] or L["%d stacks (%d arrows)"]):format(n, n * stack)
 end
 
-Heading(L["Ammo"], -236)
-Toggle(L["Fill the quiver"], 18, -254,
+Heading(L["Ammo"], -260)
+Toggle(L["Fill the quiver"], 18, -278,
     function() return not db.ammoStacks end,
     function() db.ammoStacks = nil; if merchantOpen then ScanMerchantAmmo() end end, true)
-local carry = Toggle(L["Carry"], 18, -280,
+local carry = Toggle(L["Carry"], 18, -304,
     function() return db.ammoStacks ~= nil end,
     function()
         local _, _, maxStacks = AmmoInfo()
@@ -1649,7 +1727,7 @@ local carry = Toggle(L["Carry"], 18, -280,
         if merchantOpen then ScanMerchantAmmo() end
     end, true)
 carry:SetWidth(80)
-local ammoSlider = Slider(110, -283, 140, 1, 10, 1,
+local ammoSlider = Slider(110, -307, 140, 1, 10, 1,
     function() return db.ammoStacks or 4 end,
     function(v)
         db.ammoStacks = v
@@ -1661,28 +1739,28 @@ local ammoSlider = Slider(110, -283, 140, 1, 10, 1,
         return StackText(v, stack, st and st.kind)
     end)
 local noQuiverText = settings:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-noQuiverText:SetPoint("TOPLEFT", 44, -306)
+noQuiverText:SetPoint("TOPLEFT", 44, -330)
 noQuiverText:SetJustifyH("LEFT")
 
 -- bar
-Heading(L["Bar"], -338)
-Toggle(L["Show bar"], 18, -356,
+Heading(L["Bar"], -362)
+Toggle(L["Show bar"], 18, -380,
     function() return not db.barHidden end,
     function(on) db.barHidden = (not on) or nil end)
-Toggle(L["Lock bar"], 210, -356,
+Toggle(L["Lock bar"], 210, -380,
     function() return db.locked end,
     function(on) db.locked = on or nil end)
 local MinimapButtonShown -- set with the minimap button below
-Toggle(L["Minimap button"], 18, -380,
+Toggle(L["Minimap button"], 18, -404,
     function() return not db.minimapHidden end,
     function(on)
         db.minimapHidden = (not on) or nil
         if MinimapButtonShown then MinimapButtonShown() end
     end)
 local sizeLabel = settings:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-sizeLabel:SetPoint("TOPLEFT", 18, -410)
+sizeLabel:SetPoint("TOPLEFT", 18, -434)
 sizeLabel:SetText(L["Icon size"])
-Slider(110, -410, 140, 24, 64, 2,
+Slider(110, -434, 140, 24, 64, 2,
     function() return math.floor((db.iconScale or 1) * ICON_SIZE + 0.5) end,
     function(v)
         v = math.min(64, math.max(24, v))
@@ -1691,7 +1769,7 @@ Slider(110, -410, 140, 24, 64, 2,
     end,
     function(v) return v .. " px" end)
 local resetBtn = FlatButton(settings, L["Reset position"], 160)
-resetBtn:SetPoint("TOPLEFT", 18, -438)
+resetBtn:SetPoint("TOPLEFT", 18, -462)
 resetBtn:SetScript("OnClick", function()
     if not db then return end
     db.pos = nil
@@ -1699,19 +1777,24 @@ resetBtn:SetScript("OnClick", function()
     frame:SetPoint("CENTER", UIParent, "CENTER", 0, 200)
 end)
 
+-- shopping list: open by itself at mailbox and auction house (account-wide)
+Toggle(L["Open the shopping list at mailbox and auction house"], 18, -498,
+    function() return not SquaredAwayDB.shopAutoAus end,
+    function(on) SquaredAwayDB.shopAutoAus = (not on) or nil end):SetWidth(360)
+
 -- bottom buttons
 local sep = settings:CreateTexture(nil, "ARTWORK")
 sep:SetColorTexture(0.22, 0.26, 0.32, 1)
 sep:SetHeight(1)
-sep:SetPoint("TOPLEFT", 18, -480)
-sep:SetPoint("TOPRIGHT", -18, -480)
+sep:SetPoint("TOPLEFT", 18, -530)
+sep:SetPoint("TOPRIGHT", -18, -530)
 local dbBtn = FlatButton(settings, L["Database"], 175)
-dbBtn:SetPoint("TOPLEFT", 18, -494)
+dbBtn:SetPoint("TOPLEFT", 18, -544)
 local shopBtn = FlatButton(settings, L["Shopping list"], 175)
-shopBtn:SetPoint("TOPRIGHT", -18, -494)
+shopBtn:SetPoint("TOPRIGHT", -18, -544)
 do
     local infoBtn = FlatButton(settings, L["Info"], 175)
-    infoBtn:SetPoint("TOPLEFT", 18, -526)
+    infoBtn:SetPoint("TOPLEFT", 18, -576)
     infoBtn:SetScript("OnClick", function()
         if not db then return end
         settings:Hide()
@@ -1719,7 +1802,7 @@ do
     end)
 end
 local statusBtn = FlatButton(settings, L["Status in chat"], 175)
-statusBtn:SetPoint("TOPRIGHT", -18, -526)
+statusBtn:SetPoint("TOPRIGHT", -18, -576)
 statusBtn:SetScript("OnClick", function() if db and PrintStatus then PrintStatus() end end)
 
 -- footer
@@ -2428,7 +2511,7 @@ end
 function ShopEvent(event)
     if event == "MAIL_SHOW" then
         mailOpen = true
-        ShopAutoOpen(MailFrame)
+        if not (SDB() and SDB().shopAutoAus) then ShopAutoOpen(MailFrame) end
     elseif event == "MAIL_CLOSED" then
         mailOpen = false
         if shop:IsShown() then shop:Refresh() end
@@ -2448,7 +2531,7 @@ function ShopEvent(event)
         if shop:IsShown() then shop:Refresh() end
         ShopAutoClose()
     elseif event == "AUCTION_HOUSE_SHOW" then
-        ShopAutoOpen(AuctionHouseFrame or AuctionFrame)
+        if not (SDB() and SDB().shopAutoAus) then ShopAutoOpen(AuctionHouseFrame or AuctionFrame) end
     elseif event == "AUCTION_HOUSE_CLOSED" then
         ShopAutoClose()
     end
@@ -2990,23 +3073,32 @@ do
                 l:SetPoint("TOPRIGHT", 0, y + 6)
             end
         end
-        -- aspect reminder box
-        local box = CreateFrame("Frame", nil, body, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        Flat(box, { 0.08, 0.09, 0.12, 1 }, { 0.22, 0.26, 0.32, 1 })
-        box:SetPoint("TOPLEFT", 0, y - 4)
-        box:SetWidth(W - 62)
-        local a = box:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        a:SetPoint("TOP", 0, -10)
-        a:SetTextColor(1, 0.25, 0.25)
-        a:SetText(L["No aspect active!"])
-        local ad = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        ad:SetPoint("TOP", a, "BOTTOM", 0, -6)
-        ad:SetWidth(W - 90)
-        ad:SetTextColor(0.72, 0.76, 0.82)
-        ad:SetText(L["Flashes in the middle of the screen until you choose an aspect, also in combat. Stays away on flights and while you are dead."])
-        local bh = 10 + 18 + 6 + ad:GetStringHeight() + 12
-        box:SetHeight(bh)
-        body:SetHeight(-(y - 4) + bh + 8)
+        -- reminder boxes (aspect, pet on passive)
+        local REMINDERS = {
+            { title = L["No aspect active!"], color = { 1, 0.25, 0.25 },
+              text = L["Flashes in the middle of the screen until you choose an aspect, also in combat. Stays away on flights and while you are dead."] },
+            { title = L["Set your pet to Passive!"], color = { 1, 0.82, 0.1 },
+              text = L["Flashes in a dungeon or raid while your pet is not on Passive, so it does not pull by mistake. Only out of combat."] },
+        }
+        for _, r in ipairs(REMINDERS) do
+            local box = CreateFrame("Frame", nil, body, BackdropTemplateMixin and "BackdropTemplate" or nil)
+            Flat(box, { 0.08, 0.09, 0.12, 1 }, { 0.22, 0.26, 0.32, 1 })
+            box:SetPoint("TOPLEFT", 0, y - 4)
+            box:SetWidth(W - 62)
+            local a = box:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+            a:SetPoint("TOP", 0, -10)
+            a:SetTextColor(r.color[1], r.color[2], r.color[3])
+            a:SetText(r.title)
+            local ad = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            ad:SetPoint("TOP", a, "BOTTOM", 0, -6)
+            ad:SetWidth(W - 90)
+            ad:SetTextColor(0.72, 0.76, 0.82)
+            ad:SetText(r.text)
+            local bh = 10 + 18 + 6 + ad:GetStringHeight() + 12
+            box:SetHeight(bh)
+            y = y - 4 - bh - 4
+        end
+        body:SetHeight(-y + 8)
         rowsBuilt = true
     end
 
@@ -3126,7 +3218,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
             for _, e in ipairs({ "MAIL_SHOW", "MAIL_CLOSED", "MAIL_SEND_SUCCESS", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED" }) do
                 pcall(self.RegisterEvent, self, e)
             end
-            Print(L["is made for hunters. On this character only the shopping list is available (/sqa)."])
+            -- the arcs (Arc.lua) take over on these classes
             return
         end
 
@@ -3194,6 +3286,9 @@ events:SetScript("OnEvent", function(self, event, arg1)
         self:RegisterEvent("PLAYER_CONTROL_LOST")
         self:RegisterEvent("PLAYER_CONTROL_GAINED")
         self:RegisterEvent("SPELLS_CHANGED")
+        self:RegisterEvent("PET_BAR_UPDATE")
+        self:RegisterEvent("PLAYER_ENTERING_WORLD")
+        self:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 
         C_Timer.After(5, function()
             last.food, last.kit = Best("food"), Best("kit")
@@ -3265,7 +3360,7 @@ end)
 -- Slash commands
 ----------------------------------------------------------------------
 
-local TOGGLE_KEYS = { food = true, kits = true, boost = true, scrolls = true, ammo = true, stone = true, pet = true, aspect = true }
+local TOGGLE_KEYS = { food = true, kits = true, boost = true, scrolls = true, ammo = true, stone = true, pet = true, aspect = true, petpassive = true }
 
 -- Status in chat (button in the settings window, or /sqa list).
 PrintStatus = function()
@@ -3302,9 +3397,27 @@ end
 SLASH_SQUAREDAWAY1 = "/sqa"
 SLASH_SQUAREDAWAY2 = "/squared"
 SlashCmdList.SQUAREDAWAY = function(msg)
+    -- /sqa arc ... (German: /sqa bogen ...): the arcs, see Arc.lua
+    local first, rest = (msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
+    first = (first or ""):lower()
+    if first == "arc" or first == "bogen" then
+        if ns.ArcCommand then
+            ns.ArcCommand(rest)
+        else
+            Print(L["Hunters get the arcs in a later version."])
+        end
+        return
+    end
     if disabled or not db then
-        if SquaredAwayDB and SquaredAwayDB.shopList then
+        ns.ToggleShopping = ToggleShopping
+        if (first == "" or first == "config" or first == "settings") and ns.ArcSettings then
+            ns.ArcSettings()
+        elseif first == "info" and ns.ArcInfo then
+            ns.ArcInfo()
+        elseif first == "shop" and SquaredAwayDB and SquaredAwayDB.shopList then
             ToggleShopping()
+        elseif ns.ArcCommand then
+            ns.ArcCommand(msg)
         else
             Print(L["is made for hunters. On this character only the shopping list is available (/sqa)."])
         end
