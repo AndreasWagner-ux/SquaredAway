@@ -47,6 +47,61 @@ local QueueUpdate -- set further down
 local MinimapIcon -- set with the minimap button
 local isHunter = false
 
+-----------------------------------------------------------------------------
+-- Saved data (Andreas, 3 Dec 2026): settings per character, learned game data
+-- and the minimap button for the whole account.
+--   SquaredAwayDB      (account):   items, learned buff data, minimap button
+--   SquaredAwayCharDB  (character): everything else, see the lists below
+-- ns.Geteilt(konto, char, gemeinsam) gives one table that sends the keys in
+-- "gemeinsam" to the account table and every other key to the character table,
+-- so the rest of the code can keep writing db.something.
+-----------------------------------------------------------------------------
+function ns.Kopie(t)
+    if type(t) ~= "table" then return t end
+    local n = {}
+    for k, v in pairs(t) do n[k] = ns.Kopie(v) end
+    return n
+end
+function ns.Geteilt(konto, char, gemeinsam)
+    return setmetatable({}, {
+        __index = function(_, k) if gemeinsam[k] then return konto[k] end return char[k] end,
+        __newindex = function(_, k, v) if gemeinsam[k] then konto[k] = v else char[k] = v end end,
+    })
+end
+-- Class rules for the shopping list (Andreas, 3 Dec 2026): the same as the
+-- arcs. Arc.lua exports ns.ArcWerte (the class stats), ns.ArcEssenWert (food
+-- value with the class weights) and ns.ArcSymbolAn (icon switches).
+ns.CASTER_KLASSEN = { MAGE = true, PRIEST = true, WARLOCK = true }
+function ns.IstCaster() return ns.CASTER_KLASSEN[select(2, UnitClass("player"))] or false end
+-- does this class want a stat (stamina, strength, agility, intellect, spirit, armor)?
+function ns.KlasseWill(stat)
+    if ns.ArcWerte then return ns.ArcWerte[stat] or false end
+    return stat ~= "spirit" -- before Arc.lua loaded: the old hunter set
+end
+
+-- the data of Core.lua (shopping list, hunter settings)
+function ns.KontoUndChar()
+    if ns.kcDB then return ns.kcDB end
+    SquaredAwayDB = SquaredAwayDB or {}
+    SquaredAwayCharDB = SquaredAwayCharDB or {}
+    local K, C = SquaredAwayDB, SquaredAwayCharDB
+    C.core = C.core or {}
+    if not C.coreV then
+        -- first login after the change: start with the old shared settings
+        for _, k in ipairs({ "ammoStacks", "shopTargets", "pos", "locked", "barHidden", "iconScale", "shopAutoAus", "hidden" }) do
+            if C.core[k] == nil then C.core[k] = ns.Kopie(K[k]) end
+        end
+        -- the old single shopping list belongs to the character that made it
+        if type(K.shopList) == "table" and K.shopList.char == UnitName("player") then
+            C.core.shopList = ns.Kopie(K.shopList)
+        end
+        C.coreV = 1
+    end
+    ns.kcDB = ns.Geteilt(K, C.core, { items = true, dataVersion = true, minimapHidden = true,
+        minimapAngle = true, stoneDefault = true, arc = true })
+    return ns.kcDB
+end
+
 local function Print(msg)
     DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. msg)
 end
@@ -243,6 +298,11 @@ local FOOD_STATS = {
 local function FoodScore(id)
     local info = db.items[id]
     if not info then return 0 end
+    -- the value for your class, the same number the food icon at the arc uses
+    if ns.ArcEssenWert then
+        local w = ns.ArcEssenWert(id)
+        if w then return w end
+    end
     if info.score then return info.score end
     local text = TooltipText(id)
     if not text then return 0 end
@@ -258,7 +318,8 @@ local function FoodScore(id)
     return score
 end
 
--- Spell power kits (Mystic) are no use to a hunter.
+-- Spell power kits (Mystic) are only of use to pure casters (mage, priest,
+-- warlock); every other class gets nothing from the spell power.
 local function KitUseful(id)
     local info = db.items[id]
     if not info then return false end
@@ -268,7 +329,7 @@ local function KitUseful(id)
         info.caster = (text:find("spell power", 1, true) or text:find("spell damage", 1, true)
             or text:find("zaubermacht", 1, true) or text:find("zauberschaden", 1, true)) and true or false
     end
-    return not (isHunter and info.caster)
+    return not (info.caster and not ns.IstCaster())
 end
 
 -- Best known item of a kind (and optional sub kind) usable at your level.
@@ -284,9 +345,16 @@ local function Best(kind, sub)
             if kind == "food" then score = FoodScore(id) end
             if kind == "kit" and not KitUseful(id) then score = 0 end
             if minLevel <= level and score > 0 then
-                if not bestId or minLevel > bestLvl
-                    or (minLevel == bestLvl and (score > bestScore
-                    or (score == bestScore and ilvl > bestIlvl))) then
+                local besser
+                if kind == "food" then
+                    -- value for your class first, level only breaks ties (like the arcs)
+                    besser = not bestId or score > bestScore
+                        or (score == bestScore and (minLevel > bestLvl or (minLevel == bestLvl and ilvl > bestIlvl)))
+                else
+                    besser = not bestId or minLevel > bestLvl
+                        or (minLevel == bestLvl and (score > bestScore or (score == bestScore and ilvl > bestIlvl)))
+                end
+                if besser then
                     bestId, bestLvl, bestScore, bestIlvl = id, minLevel, score, ilvl
                 end
             end
@@ -350,13 +418,15 @@ local function BestKitFor(itemLevel)
             minLevel = minLevel or info.lvl or 0
             local armor = KitArmor(id) or 0
             if minLevel <= level and KitMinIlvl(id) <= (itemLevel or 0) then
-                if not bestId or armor > bestArmor or (armor == bestArmor and minLevel > bestLvl) then
-                    bestId, bestArmor, bestLvl = id, armor, minLevel
+                -- same armor: a caster prefers the Mystic kit (spell power on top)
+                local wert = armor * 1000 + ((info.caster and ns.IstCaster()) and 100 or 0) + minLevel
+                if not bestId or wert > bestArmor then
+                    bestId, bestArmor, bestLvl = id, wert, minLevel
                 end
             end
         end
     end
-    return bestId, bestArmor
+    return bestId, bestId and KitArmor(bestId) or nil
 end
 
 -- Returns three things: slot labels with no kit, slot labels with a weaker
@@ -1157,8 +1227,8 @@ local function ShortCount(n)
     return tostring(n)
 end
 
-ammoButton:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+-- tooltip lines, also used by the ammo icon at the arc (Arc.lua)
+ammoButton.Lines = function()
     local st = AmmoStatus(ammoOffer and ammoOffer.id)
     if not st then
         GameTooltip:AddLine(L["No bow, crossbow or gun equipped"], 1, 0.4, 0.4)
@@ -1215,6 +1285,10 @@ ammoButton:SetScript("OnEnter", function(self)
         end
     end
     GameTooltip:Show()
+end
+ammoButton:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+    ammoButton.Lines()
 end)
 
 stoneButton:SetScript("OnEnter", function(self)
@@ -1232,8 +1306,7 @@ stoneButton:SetScript("OnEnter", function(self)
     GameTooltip:Show()
 end)
 
-petButton:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+petButton.Lines = function()
     local state, text = PetStatus()
     local r, g, bl = 0.4, 1, 0.4
     if state == "warn" then r, g, bl = 1, 0.82, 0 elseif state == "missing" then r, g, bl = 1, 0.4, 0.4 end
@@ -1243,6 +1316,10 @@ petButton:SetScript("OnEnter", function(self)
         GameTooltip:AddLine(L["Feed your pet to make it happy."], 0.7, 0.7, 0.7)
     end
     GameTooltip:Show()
+end
+petButton:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+    petButton.Lines()
 end)
 
 local function SetState(b, state, iconId)
@@ -1254,6 +1331,26 @@ end
 local function Shown(key)
     return not (db and db.hidden and db.hidden[key])
 end
+
+-- What the hunter arcs in Arc.lua need from here (one table, no new locals)
+ns.Hunter = {
+    Ammo = function() if db then return AmmoStatus(ammoOffer and ammoOffer.id) end end,
+    Offer = function() if merchantOpen and ammoOffer and ammoOffer.amount > 0 then return ammoOffer end end,
+    Buy = function() if BuyAmmo then BuyAmmo() end end,
+    Pet = function() return PetStatus() end,
+    AmmoTooltip = function() ammoButton.Lines() end,
+    PetTooltip = function() petButton.Lines() end,
+    Shown = function(key) return Shown(key) end,
+    SetShown = function(key, on) if db then db.hidden[key] = (not on) or nil; QueueUpdate() end end,
+    AmmoStacks = function() return db and db.ammoStacks or 0 end,
+    SetAmmoStacks = function(n)
+        if not db then return end
+        db.ammoStacks = (n and n > 0) and n or nil
+        if merchantOpen then ScanMerchantAmmo() end
+        QueueUpdate()
+    end,
+    MinimapHidden = function() return db and db.minimapHidden end,
+}
 
 local buttons = {
     { key = "food",  button = foodButton },
@@ -1487,7 +1584,7 @@ local function Update()
     -- layout: visible icons side by side
     local x = 0
     for _, e in ipairs(buttons) do
-        if Shown(e.key) and not db.barHidden and (not e.hunterOnly or isHunter) and not e.button.empty then
+        if isHunter and Shown(e.key) and not db.barHidden and not ns.ArcAktiv and not e.button.empty then
             e.button:ClearAllPoints()
             e.button:SetPoint("LEFT", frame, "LEFT", x, 0)
             e.button:Show()
@@ -1779,8 +1876,8 @@ end)
 
 -- shopping list: open by itself at mailbox and auction house (account-wide)
 Toggle(L["Open the shopping list at mailbox and auction house"], 18, -498,
-    function() return not SquaredAwayDB.shopAutoAus end,
-    function(on) SquaredAwayDB.shopAutoAus = (not on) or nil end):SetWidth(360)
+    function() return not ns.KontoUndChar().shopAutoAus end,
+    function(on) ns.KontoUndChar().shopAutoAus = (not on) or nil end):SetWidth(360)
 
 -- bottom buttons
 local sep = settings:CreateTexture(nil, "ARTWORK")
@@ -1839,8 +1936,11 @@ end
 controls[#controls + 1] = { Refresh = RefreshAmmoSlider }
 
 local function ToggleSettings()
+    -- with the arcs on there is one settings window for every class (Arc.lua)
+    if ns.ArcAktiv and ns.ArcSettings then ns.ArcSettings() return end
     if settings:IsShown() then settings:Hide() else settings:Show() end
 end
+ns.Hunter.Settings = ToggleSettings
 
 -- Minimap button: left-click shows or hides the bar, right-click opens the
 -- settings, drag moves it around the minimap. Arrow icon for bows and
@@ -1889,6 +1989,8 @@ local function CreateMinimapButton()
     b:SetScript("OnClick", function(_, mouse)
         if mouse == "RightButton" then
             ToggleSettings()
+        elseif ns.ArcAktiv and ns.ArcToggle then
+            ns.ArcToggle()
         else
             db.barHidden = (not db.barHidden) or nil
             Update()
@@ -1909,7 +2011,11 @@ local function CreateMinimapButton()
     b:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:AddLine("Squared Away", 1, 1, 1)
-        GameTooltip:AddLine(db.barHidden and L["Left-click: show the bar"] or L["Left-click: hide the bar"], 0.8, 0.8, 0.8)
+        if ns.ArcAktiv and ns.ArcHidden then
+            GameTooltip:AddLine(ns.ArcHidden() and L["Left-click: show the arcs"] or L["Left-click: hide the arcs"], 0.8, 0.8, 0.8)
+        else
+            GameTooltip:AddLine(db.barHidden and L["Left-click: show the bar"] or L["Left-click: hide the bar"], 0.8, 0.8, 0.8)
+        end
         GameTooltip:AddLine(L["Right-click: settings"], 0.8, 0.8, 0.8)
         GameTooltip:AddLine(L["Drag: move this button"], 0.6, 0.6, 0.6)
         GameTooltip:Show()
@@ -1934,8 +2040,8 @@ local SHOP_ROWS = 10
 local SHOP_DEFAULTS = { food = 20, boost = 10, stat = 5, stone = 5 }
 local mailOpen, shopAuto = false, false
 
--- the saved data: db on a hunter, SquaredAwayDB on other characters
-local function SDB() return db or SquaredAwayDB end
+-- the saved data: db on a hunter, the same split table on other characters
+local function SDB() return db or ns.KontoUndChar() end
 
 local function ShopTarget(key)
     local d = SDB()
@@ -1943,7 +2049,7 @@ local function ShopTarget(key)
     return t[key] or SHOP_DEFAULTS[key]
 end
 
--- Builds the list for the hunter and saves it for other characters.
+-- Builds the list for this character (every class, with its own stats).
 -- Counts by value: everything in the bags that is as good as the best item
 -- for your level counts towards the target, not just that one item.
 -- Weaker or useless buff items go on a separate list to sell.
@@ -1991,13 +2097,15 @@ local function BuildShoppingList()
     local foodScore = bestFood and FoodScore(bestFood) or 0
     local haveFood = 0
     -- agility elixir or scroll: the same agility counts, whichever it is
-    local bestBoost = BestBoost(true)
+    -- (only for classes that want agility)
+    local willAgi = ns.KlasseWill("agility")
+    local bestBoost = willAgi and BestBoost(true) or nil
     local boostAmt = bestBoost and BoostAmount(bestBoost) or 0
     local haveBoost = 0
     -- stat buffs, per stat
     local bestStat, statAmt, haveStat = {}, {}, {}
     for _, st in ipairs(ns.SCROLL_STATS) do
-        local id = BestScroll(st.key, true)
+        local id = ns.KlasseWill(st.key) and BestScroll(st.key, true) or nil
         bestStat[st.key] = id
         statAmt[st.key] = id and ScrollAmount(id, st.key) or 0
         haveStat[st.key] = 0
@@ -2029,22 +2137,27 @@ local function BuildShoppingList()
                 local score = FoodScore(id)
                 if score == 0 then
                     Sell(id, n, true)
-                elseif bestFood and MinLevel(id, info) >= foodLvl and score >= foodScore then
+                elseif bestFood and score >= foodScore then
                     haveFood = haveFood + n
                 else
                     Sell(id, n)
                 end
             elseif info.kind == "boost" then
-                if BoostAmount(id) >= boostAmt then haveBoost = haveBoost + n else Sell(id, n) end
+                if not willAgi then
+                    Sell(id, n, true)
+                elseif BoostAmount(id) >= boostAmt then haveBoost = haveBoost + n else Sell(id, n) end
             elseif info.kind == "scroll" then
-                local useful = false
+                local useful, forClass = false, false
                 for _, st in ipairs(ns.SCROLL_STATS) do
-                    if HasStat(info, st.key) and ScrollAmount(id, st.key) >= statAmt[st.key] then
-                        haveStat[st.key] = haveStat[st.key] + n
-                        useful = true
+                    if HasStat(info, st.key) and ns.KlasseWill(st.key) then
+                        forClass = true
+                        if ScrollAmount(id, st.key) >= statAmt[st.key] then
+                            haveStat[st.key] = haveStat[st.key] + n
+                            useful = true
+                        end
                     end
                 end
-                if not useful then Sell(id, n) end
+                if not forClass then Sell(id, n, true) elseif not useful then Sell(id, n) end
             elseif info.kind == "stone" and info.sub then
                 if StoneValue(id) < (bestStoneVal[info.sub] or 0) then
                     Sell(id, n)
@@ -2076,8 +2189,10 @@ local function BuildShoppingList()
         end
     end
     for id, n in pairs(kitNeed) do add(id, math.max(0, n - (GetItemCountFn(id) or 0))) end
-    -- sharpening stone, only if that icon is on
-    if edge and Shown("stone") then
+    -- sharpening stone, only if that icon is on (the weapon icon at the arc)
+    local steinAn = Shown("stone")
+    if ns.ArcSymbolAn then steinAn = ns.ArcSymbolAn("stein") end
+    if edge and steinAn then
         add(BestStone(edge, true), ShopTarget("stone") - haveStone)
     end
 
@@ -2479,7 +2594,10 @@ end
 shop:SetScript("OnShow", function(self) self:Refresh() end)
 
 function ToggleShopping()
-    if shop:IsShown() then shop:Hide() else shopAuto = false; shop:Show() end
+    if shop:IsShown() then shop:Hide() return end
+    if db then BuildShoppingList() end
+    shopAuto = false
+    shop:Show()
 end
 
 -- At a mailbox or the auction house the list opens next to it by itself
@@ -2522,7 +2640,7 @@ function ShopEvent(event)
             mailNote:SetText(L["Part %d of %d: press Fill mail again."]:format(shop.part, #shop.parts))
         end
     elseif event == "MERCHANT_SHOW" then
-        if db and #(shop.SellableSlots()) > 0 then
+        if db and #(shop.SellableSlots()) > 0 and not (SDB() and SDB().shopHaendlerAus) then
             ShopAutoOpen(MerchantFrame)
         elseif shop:IsShown() then
             shop:Refresh()
@@ -2553,6 +2671,7 @@ local function RegisterOptions()
     local b = FlatButton(panel, L["Open settings"], 200)
     b:SetPoint("TOPLEFT", d, "BOTTOMLEFT", 0, -14)
     b:SetScript("OnClick", function()
+        if ns.ArcAktiv and ns.ArcSettings then ns.ArcSettings() return end
         settings:SetFrameStrata("FULLSCREEN_DIALOG")
         settings:Show()
     end)
@@ -3190,6 +3309,7 @@ end
 local last = {}
 
 local function AnnounceIfChanged()
+    if not isHunter then return end
     local checks = {
         { "food",  Best("food"),  L["best food for your level: %s"] },
         { "kit",   Best("kit"),   L["best armor kit for your level: %s"] },
@@ -3209,21 +3329,11 @@ events:SetScript("OnEvent", function(self, event, arg1)
         if disabled then return end
     end
     if event == "PLAYER_LOGIN" then
-        -- Squared Away is made for hunters: on other classes it switches
-        -- itself off completely and only says so once in chat.
-        if select(2, UnitClass("player")) ~= "HUNTER" then
-            disabled = true
-            self:UnregisterAllEvents()
-            -- only the shopping list from the hunter, at mailbox and auction house
-            for _, e in ipairs({ "MAIL_SHOW", "MAIL_CLOSED", "MAIL_SEND_SUCCESS", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED" }) do
-                pcall(self.RegisterEvent, self, e)
-            end
-            -- the arcs (Arc.lua) take over on these classes
-            return
-        end
-
-        SquaredAwayDB = SquaredAwayDB or {}
-        db = SquaredAwayDB
+        -- Every class (3 Dec 2026): item learning and the shopping list run for
+        -- all; the hunter-only parts (aspect, pet, ammo, old strip, minimap
+        -- button of Core.lua) ask isHunter. The arcs (Arc.lua) show the rest.
+        isHunter = select(2, UnitClass("player")) == "HUNTER"
+        db = ns.KontoUndChar()
         db.items = db.items or {}
         db.hidden = db.hidden or {}
         if not db.stoneDefault then -- the stone icon starts switched off
@@ -3297,7 +3407,8 @@ events:SetScript("OnEvent", function(self, event, arg1)
             SaveShopListSoon()
         end)
         frame:SetScale(math.min(64 / ICON_SIZE, math.max(24 / ICON_SIZE, db.iconScale or 1)))
-        CreateMinimapButton()
+        -- other classes have the minimap button of Arc.lua
+        if isHunter then CreateMinimapButton() end
         pcall(RegisterOptions)
 
     elseif event == "UNIT_AURA" or event == "UNIT_INVENTORY_CHANGED" then
@@ -3394,6 +3505,16 @@ PrintStatus = function()
     end
 end
 
+-- the rest the shared settings window needs on a hunter
+ns.Hunter.Database = function() if ToggleDB then ToggleDB() end end
+ns.ToggleShopping = ToggleShopping
+ns.Hunter.Status = function() if db and PrintStatus then PrintStatus() end end
+ns.Hunter.SetMinimapHidden = function(hidden)
+    if not db then return end
+    db.minimapHidden = hidden or nil
+    if MinimapButtonShown then MinimapButtonShown() end
+end
+
 SLASH_SQUAREDAWAY1 = "/sqa"
 SLASH_SQUAREDAWAY2 = "/squared"
 SlashCmdList.SQUAREDAWAY = function(msg)
@@ -3414,7 +3535,7 @@ SlashCmdList.SQUAREDAWAY = function(msg)
             ns.ArcSettings()
         elseif first == "info" and ns.ArcInfo then
             ns.ArcInfo()
-        elseif first == "shop" and SquaredAwayDB and SquaredAwayDB.shopList then
+        elseif first == "shop" and ns.KontoUndChar().shopList then
             ToggleShopping()
         elseif ns.ArcCommand then
             ns.ArcCommand(msg)
@@ -3464,13 +3585,11 @@ SlashCmdList.SQUAREDAWAY = function(msg)
     elseif cmd == "list" or cmd == "status" then
         PrintStatus()
     elseif cmd == "info" then
-        ns.ToggleInfo()
+        if ns.ArcAktiv and ns.ArcInfo then ns.ArcInfo() else ns.ToggleInfo() end
     elseif cmd == "help" then
         Print(L["commands:"])
         Print(L["  /sqa config  open the settings (or right-click an icon)"])
         Print(L["  /sqa list    what I know and suggest"])
-        Print(L["  /sqa db      database of known food, kits, elixirs and scrolls"])
-        Print(L["               (/sqa db food | kits | boost | scrolls opens that list)"])
         Print(L["  /sqa info    what the icons mean"])
         Print(L["  /sqa hide | show food | kits | boost | scrolls | ammo | stone | pet | aspect"])
         Print(L["  /sqa ammo N  carry N stacks of ammo (0 = fill the quiver)"])
@@ -3482,8 +3601,6 @@ SlashCmdList.SQUAREDAWAY = function(msg)
         Print(L["commands:"])
         Print(L["  /sqa config  open the settings (or right-click an icon)"])
         Print(L["  /sqa list    what I know and suggest"])
-        Print(L["  /sqa db      database of known food, kits, elixirs and scrolls"])
-        Print(L["               (/sqa db food | kits | boost | scrolls opens that list)"])
         Print(L["  /sqa info    what the icons mean"])
         Print(L["  /sqa hide | show food | kits | boost | scrolls | ammo | stone | pet | aspect"])
         Print(L["  /sqa ammo N  carry N stacks of ammo (0 = fill the quiver)"])

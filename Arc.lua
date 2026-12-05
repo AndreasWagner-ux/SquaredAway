@@ -1,6 +1,16 @@
 -- Squared Away: arcs (from SiegelBogen)
--- Merge step 2: every class except the hunter uses the arcs; hunters keep
--- the icon strip in Core.lua until step 3.
+-- Merge step 3: every class uses the arcs, the hunter too (outer = ammo,
+-- middle = aspect, inner = pet). The old hunter icon strip in Core.lua stays
+-- hidden while the arcs are on.
+--
+-- Icon places around the arc, the same for every class (Andreas, 3 Dec 2026):
+--   quadrant 1 (left bottom, from 7 o'clock up): class and race icons,
+--     hunter: 1 ammo, 2 aspect, 3 pet; warrior: 1 Battle Shout; then Elune's Light
+--   quadrant 2 (left top, from 9 o'clock up): 1 weapon, 2 food, 3 armor kits,
+--     4 stat buffs, 5 hearthstone
+--   quadrant 3 (right top, from 3 o'clock up): free for now
+--   quadrant 4 (right bottom, from 5 o'clock up): 1 bandage, 2 healing potion
+-- A slot keeps its place even when the icon before it is hidden.
 -- Drei Bögen um den Charakter, von 7 Uhr über 12 Uhr bis 5 Uhr, unten offen:
 --   außen: Siegel-Bogen, läuft mit der Restzeit des Siegels ab, Zahl unten in der Lücke
 --   Mitte: Aura-Bogen, blau wenn deine Aura aktiv ist, rot wenn keine
@@ -13,8 +23,7 @@
 
 local ADDON, ns = ...
 
--- Hunters keep the old icon strip for now (merge step 3 brings the arcs)
-if select(2, UnitClass("player")) == "HUNTER" then return end
+local istJaeger = select(2, UnitClass("player")) == "HUNTER"
 
 -- While the old SiegelBogen addon is still on, the arcs stay off here
 -- (only its settings are copied once), so nothing shows twice.
@@ -55,6 +64,19 @@ end
 
 local function ImKampf()
 	return InCombatLockdown() or UnitAffectingCombat("player")
+end
+
+-- in a dungeon or raid ("Ini")
+local function InInstanz()
+	local drin, typ = IsInInstance()
+	return drin and (typ == "party" or typ == "raid") or false
+end
+
+-- switched off in the settings for combat or for dungeons and raids
+-- (Andreas, 4 Dec 2026): arcs, icons and the dot go away, the warnings stay
+local function Versteckt()
+	if not db then return false end
+	return (db.kampfAus and ImKampf()) or (db.instanzAus and InInstanz()) or false
 end
 
 local function SpellName(id)
@@ -365,7 +387,7 @@ local function Symbol(globalName, keyX, keyY, tooltip)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		tooltip()
 		GameTooltip:AddLine(" ")
-		GameTooltip:AddLine("Umschalt + ziehen: Symbol verschieben", 0.6, 0.6, 0.6)
+		GameTooltip:AddLine("Umschalt + ziehen: Icon verschieben", 0.6, 0.6, 0.6)
 		GameTooltip:Show()
 	end)
 	k:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -424,6 +446,67 @@ local function RestText(sek)
 	return math.ceil(sek) .. " Sek."
 end
 
+-- Alignment ring (invisible, shown while moving the arcs), Andreas 3 Dec 2026.
+-- The ring runs just outside the outer arc; every icon sits outside it and
+-- its nearest point (a corner, or the flat side at 3, 6, 9 and 12 o'clock)
+-- just touches the ring. So the gap between arc and icons is the same all
+-- the way round. (First try had the outer corners on an outer ring: at
+-- 9 o'clock that pushed the icons too far out.)
+-- Ring radius = r + 30 - 17 * sqrt 2: at 45 degrees the centre stays r + 30.
+local HALB = 17 -- half the icon size (34)
+local function RingRadius(r) return r + 30 - HALB * math.sqrt(2) end
+
+-- nearest point of an icon centred at distance d, angle w
+local function Naechster(d, w)
+	local x = math.max(0, math.abs(d * math.cos(w)) - HALB)
+	local y = math.max(0, math.abs(d * math.sin(w)) - HALB)
+	return math.sqrt(x * x + y * y)
+end
+
+-- distance of the icon centre for angle w (radians) so the nearest point
+-- lies on the ring (found by halving, it grows with d)
+local function RingAbstand(w, r)
+	local R = RingRadius(r)
+	local lo, hi = R, R + 2 * HALB
+	for _ = 1, 30 do
+		local m = (lo + hi) / 2
+		if Naechster(m, w) < R then lo = m else hi = m end
+	end
+	return (lo + hi) / 2
+end
+
+-- Slot nr in quadrant q (see the top of this file), r = arc radius.
+-- Slots are about 52 apart (centre to centre), slot 1 at the lower end.
+local function Platz(q, nr, r)
+	local schritt = math.deg(2 * math.asin(math.min(1, 26 / (r + 30))))
+	local w
+	if q == 1 then w = 240 - (nr - 1) * schritt      -- 7 o'clock, upwards
+	elseif q == 2 then w = 180 - (nr - 1) * schritt  -- 9 o'clock, upwards
+	elseif q == 3 then w = 0 + (nr - 1) * schritt    -- 3 o'clock, upwards
+	else w = -60 + (nr - 1) * schritt end            -- 5 o'clock, upwards
+	w = math.rad(w)
+	local d = RingAbstand(w, r)
+	return math.cos(w) * d, math.sin(w) * d
+end
+
+-- all icons that can be moved by hand (db[key .. "X"], db[key .. "Y"])
+local SYMBOL_KEYS = { "icon", "segen", "siegel", "stein", "essen", "set", "werte", "heim",
+	"verband", "trank", "mana", "elune", "schlachtruf", "munition", "aspekt", "tier",
+	"blutrausch", "berserker", "eureka" }
+local function SymboleZurueck()
+	for _, k in ipairs(SYMBOL_KEYS) do db[k .. "X"], db[k .. "Y"] = nil, nil end
+end
+
+-- put an icon on its slot, or where it was moved by hand (Shift + drag)
+local function SymbolPlatz(k, key, q, nr, r)
+	k:ClearAllPoints()
+	if db[key .. "X"] and db[key .. "Y"] then
+		k:SetPoint("CENTER", f, "CENTER", db[key .. "X"], db[key .. "Y"])
+	else
+		k:SetPoint("CENTER", f, "CENTER", Platz(q, nr, r))
+	end
+end
+
 local auraKnopf = Symbol("SquaredAwayArcAuraSymbol", "iconX", "iconY", function()
 	ZauberTooltip(auraSpell, auraAktiv, "Keine Aura aktiv")
 end)
@@ -480,7 +563,8 @@ local steinKnopf = Symbol("SquaredAwayArcSteinSymbol", "steinX", "steinY", funct
 	end
 end)
 
--- Waffenfertigkeit oben auf dem Waffen-Symbol, nur solange sie nicht voll ist
+-- Waffenfertigkeit oben auf dem Waffen-Symbol, immer (Andreas, 3 Dez 2026):
+-- gelb solange sie steigt, grün wenn sie voll ist
 do
 	local streifen = steinKnopf:CreateTexture(nil, "ARTWORK", nil, 2)
 	streifen:SetTexture("Interface\\Buttons\\WHITE8x8")
@@ -494,8 +578,10 @@ do
 	text:SetPoint("CENTER", streifen, "CENTER", 0, 0)
 	text:SetTextColor(0.95, 0.8, 0.2)
 	steinKnopf.fertigkeit = function(fk)
-		if fk and fk.rang < fk.max then
+		if fk then
 			text:SetText(fk.rang .. "/" .. fk.max)
+			if fk.rang < fk.max then text:SetTextColor(0.95, 0.8, 0.2)
+			else text:SetTextColor(0.4, 0.85, 0.4) end
 			streifen:Show()
 		else
 			text:SetText("")
@@ -560,8 +646,10 @@ do
 		SHAMAN  = { "intellect", "strength", "stamina", "armor" },
 	}
 	local WERTE = {}
+	ns.ArcWerte = {} -- set of the class stats, for the shopping list in Core.lua
 	for _, key in ipairs(WERTE_JE_KLASSE[KLASSE] or WERTE_JE_KLASSE.WARRIOR) do
 		WERTE[#WERTE + 1] = { key = key, name = WERT_NAMEN[key], abgedeckt = ABGEDECKT[key] }
+		ns.ArcWerte[key] = true
 	end
 	local KIT_PLAETZE = { { 5, "Brust" }, { 7, "Beine" }, { 10, "Hände" }, { 8, "Füße" } }
 	local BILD_ESSEN = "Interface\\Icons\\INV_Misc_Food_14"
@@ -800,6 +888,12 @@ do
 		return essenInfo[id]
 	end
 	Vorrat.EssenLesen = EssenLesen
+	-- food value for the shopping list in Core.lua; nil while the tooltip loads
+	function ns.ArcEssenWert(id)
+		local i = EssenLesen(id)
+		if not i or i.vorlaeufig then return nil end
+		return i.buff and i.wert or 0
+	end
 
 	-- ranking: value for your class first, minimum level only as a tie breaker
 	local function EssenRang(id, minL)
@@ -977,10 +1071,13 @@ do
 		return dabei, bestes
 	end
 
+	-- Mystic kits (spell power) only for pure casters, who prefer them at the
+	-- same armor (same rule as the shopping list in Core.lua)
+	local CASTER = (KLASSE == "MAGE" or KLASSE == "PRIEST" or KLASSE == "WARLOCK")
 	local function BestesSet(itemLevel)
 		return Bester(function(d)
-			return d.kind == "kit" and not d.caster and (d.minIlvl or 0) <= (itemLevel or 0)
-		end, function(d) return (d.armor or 0) * 100 + (d.lvl or 0) + 1 end)
+			return d.kind == "kit" and (not d.caster or CASTER) and (d.minIlvl or 0) <= (itemLevel or 0)
+		end, function(d) return (d.armor or 0) * 1000 + ((d.caster and CASTER) and 100 or 0) + (d.lvl or 0) + 1 end)
 	end
 
 	local function SetStatus()
@@ -1219,6 +1316,9 @@ do
 		elseif irgendeiner then
 			GameTooltip:AddLine("Verband", 1, 1, 1)
 			GameTooltip:AddLine("Deine Erste Hilfe reicht für deine Verbände noch nicht.", 1, 0.3, 0.3, true)
+		else
+			GameTooltip:AddLine("Verband", 1, 1, 1)
+			GameTooltip:AddLine("Kein Verband in der Tasche.", 1, 0.3, 0.3)
 		end
 		local rest = VerbandSperre()
 		if rest > 0 then
@@ -1238,7 +1338,22 @@ do
 		[3928] = 800,   -- Erstklassiger Heiltrank
 		[13446] = 1400, -- Erheblicher Heiltrank
 	}
+	-- Manatränke: gleiche Abklingzeit wie Heiltränke (in Classic geteilt)
+	local MANATRAENKE = {
+		[2455] = 160,   -- Schwacher Manatrank
+		[3385] = 320,   -- Geringer Manatrank
+		[3827] = 520,   -- Manatrank
+		[6149] = 800,   -- Großer Manatrank
+		[13443] = 1200, -- Erstklassiger Manatrank
+		[13444] = 1800, -- Erheblicher Manatrank
+	}
+	-- classes that use mana get the mana potion icon (quadrant 4, slot 3)
+	local MANA_KLASSEN = { MAGE = true, PRIEST = true, WARLOCK = true, PALADIN = true,
+		SHAMAN = true, DRUID = true, HUNTER = true }
+	local mitMana = MANA_KLASSEN[KLASSE] or false
 	local BILD_TRANK = "Interface\\Icons\\INV_Potion_51"
+	local BILD_MANA = "Interface\\Icons\\INV_Potion_76"
+	local trankMana = {} -- unknown potions: itemID -> mana from the tooltip (false = no mana)
 	local trankHeilung = {} -- unknown potions: itemID -> heal from the tooltip (false = no heal)
 	local trankZauber = {}  -- spell of a healing potion -> true
 	local trankEnde = 0     -- own timer from the cast, for combat
@@ -1260,16 +1375,24 @@ do
 		end
 		if #teile == 0 then return nil end
 		local text = table.concat(teile, " "):lower()
-		local a, b = text:match("(%d+) to (%d+) health")
-		if not a then a, b = text:match("(%d+) bis (%d+) gesundheit") end
-		local n
-		if a then
-			n = math.floor((tonumber(a) + tonumber(b)) / 2)
-		else
-			n = tonumber(text:match("(%d+) health") or text:match("(%d+) gesundheit"))
+		local function Wert(en, de)
+			local a, b = text:match("(%d+) to (%d+) " .. en)
+			if not a then a, b = text:match("(%d+) bis (%d+) " .. de) end
+			if a then return math.floor((tonumber(a) + tonumber(b)) / 2) end
+			return tonumber(text:match("(%d+) " .. en) or text:match("(%d+) " .. de))
 		end
+		local n = Wert("health", "gesundheit")
 		trankHeilung[id] = n or false
+		trankMana[id] = Wert("mana", "mana") or false
 		return n
+	end
+
+	-- mana of a potion (known list first, then the tooltip)
+	local function TrankMana(id)
+		if MANATRAENKE[id] then return MANATRAENKE[id] end
+		if HEILTRAENKE[id] then return nil end
+		if trankMana[id] == nil then TrankHeilung(id) end
+		return trankMana[id] or nil
 	end
 
 	-- best healing potion you can use; second value: any healing potion carried
@@ -1286,6 +1409,26 @@ do
 				if heil then
 					irgendeiner = irgendeiner or id
 					if Benutzbar(id) and (not best or heil > bestHeil) then best, bestHeil = id, heil end
+				end
+			end
+		end
+		return best, irgendeiner
+	end
+
+	-- best mana potion you can use; second value: any mana potion carried
+	local function BesterManatrank()
+		local best, bestMana, irgendeiner
+		for id in pairs(TaschenIDs()) do
+			local istTrank = MANATRAENKE[id] ~= nil
+			if not istTrank then
+				local _, _, _, _, _, classID, subID = GetItemInfoInstantFn(id)
+				istTrank = classID == 0 and subID == 1
+			end
+			if istTrank then
+				local mana = TrankMana(id)
+				if mana then
+					irgendeiner = irgendeiner or id
+					if Benutzbar(id) and (not best or mana > bestMana) then best, bestMana = id, mana end
 				end
 			end
 		end
@@ -1315,7 +1458,7 @@ do
 		if not GetItemSpellFn then return end
 		if not trankZauber[spellID] then
 			for id in pairs(TaschenIDs()) do
-				if HEILTRAENKE[id] or TrankHeilung(id) then
+				if HEILTRAENKE[id] or MANATRAENKE[id] or TrankHeilung(id) or TrankMana(id) then
 					local ok, _, sid = pcall(GetItemSpellFn, id)
 					if ok and sid and not Geheim(sid) then trankZauber[sid] = true end
 				end
@@ -1333,12 +1476,33 @@ do
 		elseif irgendeiner then
 			GameTooltip:AddLine("Heiltrank", 1, 1, 1)
 			GameTooltip:AddLine("Für deine Heiltränke ist deine Stufe noch zu niedrig.", 1, 0.3, 0.3, true)
+		else
+			GameTooltip:AddLine("Heiltrank", 1, 1, 1)
+			GameTooltip:AddLine("Kein Heiltrank in der Tasche.", 1, 0.3, 0.3)
 		end
 		local rest = TrankSperre(id or irgendeiner)
 		if rest > 0 then
 			GameTooltip:AddLine("Abklingzeit: noch " .. RestText(rest), 1, 0.3, 0.3)
 		elseif id then
 			GameTooltip:AddLine("Bereit", 0.4, 0.85, 0.4)
+		end
+	end)
+
+	local manaK = Symbol("SquaredAwayArcManaSymbol", "manaX", "manaY", function()
+		GameTooltip:ClearLines()
+		local id, irgendeiner = BesterManatrank()
+		if id then
+			pcall(GameTooltip.SetItemByID, GameTooltip, id)
+			GameTooltip:AddLine("Du hast " .. (GetItemCountFn(id) or 0) .. " dabei.", 0.4, 0.85, 0.4)
+		elseif irgendeiner then
+			GameTooltip:AddLine("Manatrank", 1, 1, 1)
+			GameTooltip:AddLine("Für deine Manatränke ist deine Stufe noch zu niedrig.", 1, 0.3, 0.3, true)
+		end
+		local rest = TrankSperre(id or irgendeiner)
+		if rest > 0 then
+			GameTooltip:AddLine("Abklingzeit: noch " .. RestText(rest), 1, 0.3, 0.3)
+		elseif id then
+			GameTooltip:AddLine("Bereit (gleiche Abklingzeit wie Heiltränke)", 0.4, 0.85, 0.4)
 		end
 	end)
 
@@ -1370,36 +1534,16 @@ do
 
 	-- gleicher Abstand wie zwischen Aura-, Siegel- und Segen-Symbol (rund 52 Punkte),
 	-- von der Waffe bei 9 Uhr aus im Uhrzeigersinn den Bogen entlang
-	local ABSTAND = 52
+	-- quadrant 2: slot 1 is the weapon, then food, kits, stat buffs, hearthstone;
+	-- quadrant 4: bandage, healing potion (fixed slots for every class)
 	function Vorrat.Layout(r)
-		local R = r + 30
-		local schritt = math.deg(2 * math.asin(math.min(1, (ABSTAND / 2) / R)))
-		local function Setzen(k, kx, ky, nr)
-			k:ClearAllPoints()
-			if db[kx] and db[ky] then
-				k:SetPoint("CENTER", f, "CENTER", db[kx], db[ky])
-			else
-				local w = math.rad(180 - nr * schritt)
-				k:SetPoint("CENTER", f, "CENTER", math.cos(w) * R, math.sin(w) * R)
-			end
-		end
-		Setzen(essen, "essenX", "essenY", 1)
-		Setzen(set, "setX", "setY", 2)
-		Setzen(werteK, "werteX", "werteY", 3)
-		Setzen(heim, "heimX", "heimY", 4)
-		-- Notfall-Symbole (Verband, später Heiltränke) rechts unten: ab 5 Uhr
-		-- am Ende des Bogens, jedes weitere eins darüber
-		local function SetzenRechts(k, kx, ky, nr)
-			k:ClearAllPoints()
-			if db[kx] and db[ky] then
-				k:SetPoint("CENTER", f, "CENTER", db[kx], db[ky])
-			else
-				local w = math.rad(-60 + (nr - 1) * schritt)
-				k:SetPoint("CENTER", f, "CENTER", math.cos(w) * R, math.sin(w) * R)
-			end
-		end
-		SetzenRechts(verband, "verbandX", "verbandY", 1)
-		SetzenRechts(trank, "trankX", "trankY", 2)
+		SymbolPlatz(essen, "essen", 2, 2, r)
+		SymbolPlatz(set, "set", 2, 3, r)
+		SymbolPlatz(werteK, "werte", 2, 4, r)
+		SymbolPlatz(heim, "heim", 2, 5, r)
+		SymbolPlatz(verband, "verband", 4, 1, r)
+		SymbolPlatz(trank, "trank", 4, 2, r)
+		SymbolPlatz(manaK, "mana", 4, 3, r)
 	end
 
 	local function Minuten(knopf, rest)
@@ -1425,6 +1569,12 @@ do
 	Vorrat.essen, Vorrat.set, Vorrat.werte, Vorrat.heim = essen, set, werteK, heim
 	Vorrat.verband = verband
 	Vorrat.trank = trank
+	Vorrat.mana = manaK
+	Vorrat.mitMana = mitMana
+	function Vorrat.ManaZiel()
+		local id = BesterManatrank()
+		if id and (GetItemCountFn(id) or 0) > 0 then return id end
+	end
 	function Vorrat.TrankZiel()
 		local id = BesterTrank()
 		if id and (GetItemCountFn(id) or 0) > 0 then return id end
@@ -1501,9 +1651,13 @@ do
 		local idSet = dabeiSet or bestesSet
 		set.bild:SetTexture((idSet and GetItemIconFn and GetItemIconFn(idSet)) or BILD_SET)
 		Farbe(set, gesamt > 0 and hat == gesamt)
-		if gesamt > 0 and hat < gesamt then
+		-- always the count, like the stat buffs (Andreas, 4 Dec 2026):
+		-- green when all are on, yellow for 2 or 3, red for 1 or none
+		if gesamt > 0 then
 			set.text:SetText(hat .. "/" .. gesamt)
-			set.text:SetTextColor(hat == 0 and 0.89 or 0.95, hat == 0 and 0.29 or 0.8, hat == 0 and 0.29 or 0.2)
+			if hat == gesamt then set.text:SetTextColor(0.4, 0.85, 0.4)
+			elseif hat >= 2 then set.text:SetTextColor(0.95, 0.8, 0.2)
+			else set.text:SetTextColor(0.89, 0.29, 0.29) end
 		else
 			set.text:SetText("")
 		end
@@ -1526,10 +1680,11 @@ do
 			heim:Hide()
 		end
 
-		-- Verband (nur wenn einer in der Tasche ist); im Kampf nicht grau, dort braucht man ihn
+		-- Verband: immer da (Andreas, 3 Dez 2026); ohne Verband grau mit rotem Rand.
+		-- Im Kampf nicht grau, wenn bereit, dort braucht man ihn
 		local vid, virgend = BesterVerband()
+		verband:Show()
 		if vid or virgend then
-			verband:Show()
 			local zeigen = vid or virgend
 			verband.bild:SetTexture((GetItemIconFn and GetItemIconFn(zeigen)) or BILD_VERBAND)
 			local rest = VerbandSperre()
@@ -1545,13 +1700,18 @@ do
 				verband.text:SetTextColor(1, 1, 1)
 			end
 		else
-			verband:Hide()
+			verband.bild:SetTexture(BILD_VERBAND)
+			verband.bild:SetDesaturated(true)
+			verband:SetAlpha(0.7)
+			RandFarbe(verband, false)
+			verband.text:SetText("")
 		end
 
-		-- Heiltrank (nur wenn einer in der Tasche ist); im Kampf nicht grau
+		-- Heiltrank: immer da (Andreas, 3 Dez 2026); ohne Trank grau mit rotem Rand.
+		-- Im Kampf nicht grau, wenn bereit
 		local tid, tirgend = BesterTrank()
+		trank:Show()
 		if tid or tirgend then
-			trank:Show()
 			local zeigen = tid or tirgend
 			trank.bild:SetTexture((GetItemIconFn and GetItemIconFn(zeigen)) or BILD_TRANK)
 			local rest = TrankSperre(zeigen)
@@ -1567,7 +1727,35 @@ do
 				trank.text:SetTextColor(1, 1, 1)
 			end
 		else
-			trank:Hide()
+			trank.bild:SetTexture(BILD_TRANK)
+			trank.bild:SetDesaturated(true)
+			trank:SetAlpha(0.7)
+			RandFarbe(trank, false)
+			trank.text:SetText("")
+		end
+
+		-- Manatrank (nur Klassen mit Mana, nur wenn einer in der Tasche ist);
+		-- teilt sich die Abklingzeit mit dem Heiltrank
+		local mid, mirgend = nil, nil
+		if mitMana then mid, mirgend = BesterManatrank() end
+		if mid or mirgend then
+			manaK:Show()
+			local zeigen = mid or mirgend
+			manaK.bild:SetTexture((GetItemIconFn and GetItemIconFn(zeigen)) or BILD_MANA)
+			local rest = TrankSperre(zeigen)
+			local bereit = mid ~= nil and rest <= 0
+			manaK.bild:SetDesaturated(not bereit)
+			manaK:SetAlpha(bereit and 1 or 0.7)
+			RandFarbe(manaK, bereit)
+			if rest > 0 then
+				manaK.text:SetText(rest >= 60 and tostring(math.ceil(rest / 60)) or (math.ceil(rest) .. "s"))
+				manaK.text:SetTextColor(0.89, 0.29, 0.29)
+			else
+				manaK.text:SetText(tostring(GetItemCountFn(zeigen) or 0))
+				manaK.text:SetTextColor(1, 1, 1)
+			end
+		else
+			manaK:Hide()
 		end
 
 		-- Werte-Buffs
@@ -1599,15 +1787,34 @@ local Extra = {}
 do
 	local LISTE = {
 		{
-			key = "elune", namen = { "elunes licht", "elune's light" }, ersatzDauer = 15,
+			key = "elune", label = "Elune's Light", namen = { "elunes licht", "elune's light" }, ersatzDauer = 15,
 			farbe = { 0.75, 0.82, 1 }, abklingzeit = true, warnen = false, randWennBereit = true,
 			winkel = -35, platz = "aura", bild = "Interface\\Icons\\Spell_Holy_ElunesGrace",
 		},
 		{
-			key = "schlachtruf", namen = { "schlachtruf", "battle shout" }, ersatzDauer = 120,
+			key = "schlachtruf", label = "Battle Shout", namen = { "schlachtruf", "battle shout" }, ersatzDauer = 120,
 			farbe = { 0.95, 0.45, 0.2 }, abklingzeit = false, warnen = true,
 			warnText = "Kein Schlachtruf!",
 			winkel = 0, platz = "segen", bild = "Interface\\Icons\\Ability_Warrior_BattleShout",
+		},
+		-- Forever race burst abilities (Andreas, 3 Dec 2026): like Elune's Light,
+		-- arc for the running buff, icon with cooldown, click uses it, no warning.
+		-- Only shown when the character knows the spell, so only for that race.
+		{
+			key = "blutrausch", label = "Blood Fury", namen = { "kochendes blut", "blood fury" }, ids = { 20572 },
+			-- not "blutrausch": that is the German name of the warrior's Bloodrage
+			ersatzDauer = 15, farbe = { 0.9, 0.3, 0.2 }, abklingzeit = true, warnen = false, randWennBereit = true,
+			winkel = -35, platz = "aura", bild = "Interface\\Icons\\Racial_Orc_BerserkerStrength",
+		},
+		{
+			key = "berserker", label = "Berserking", namen = { "berserking", "berserker" }, ids = { 26297, 26296, 20554 },
+			ersatzDauer = 15, farbe = { 0.95, 0.6, 0.2 }, abklingzeit = true, warnen = false, randWennBereit = true,
+			winkel = -35, platz = "aura", bild = "Interface\\Icons\\Racial_Troll_Berserk",
+		},
+		{
+			key = "eureka", label = "Eureka!", namen = { "heureka!", "heureka", "eureka!", "eureka" }, -- German client: Heureka!
+			ersatzDauer = 8, farbe = { 0.3, 0.85, 0.8 }, abklingzeit = true, warnen = false, randWennBereit = true,
+			winkel = -35, platz = "aura", bild = "Interface\\Icons\\INV_Misc_Gear_01",
 		},
 	}
 
@@ -1620,6 +1827,10 @@ do
 
 	-- Zauber-ID über den Namen suchen; bekannt, wenn sie im Zauberbuch steht
 	local function Kennen(e)
+		-- Classic spell IDs as a fallback, in case the client uses another name
+		for _, id in ipairs(e.ids or {}) do
+			if (IsPlayerSpell and IsPlayerSpell(id)) or (IsSpellKnown and IsSpellKnown(id)) then return id end
+		end
 		for _, n in ipairs(e.namen) do
 			local id
 			if C_Spell and C_Spell.GetSpellInfo then
@@ -1711,15 +1922,14 @@ do
 
 	-- Plätze: beim Paladin innerhalb seiner drei Bögen, sonst ganz außen
 	-- plaetze: Stellen der Paladin-Symbole { siegel = {x, y}, segen = {x, y} }
-	function Extra.Layout(r, plaetze)
-		local radius = istPaladin and (r - 40) or r
-		-- ohne Paladin: links unten gespiegelt zu Verband und Heiltrank rechts,
-		-- Schlachtruf ganz unten bei 7 Uhr, Elunes Licht direkt darüber
-		local R = r + 30
-		local schritt = math.deg(2 * math.asin(math.min(1, 26 / R)))
+	function Extra.Layout(r)
+		local radius = (istPaladin or istJaeger) and (r - 40) or r
+		-- ohne Paladin: quadrant 1, Schlachtruf on slot 1, Elunes Licht above;
+		-- the hunter has ammo, aspect and pet on slots 1 to 3 first
 		local linksNr = {}
-		local n = 0
-		for _, key in ipairs({ "schlachtruf", "elune" }) do
+		local n = (istJaeger or istPaladin) and 3 or 0
+		-- after the class icons: Battle Shout, then the race ability
+		for _, key in ipairs({ "schlachtruf", "elune", "blutrausch", "berserker", "eureka" }) do
 			for _, e in ipairs(LISTE) do
 				if e.key == key and e.spell then n = n + 1; linksNr[key] = n end
 			end
@@ -1732,12 +1942,8 @@ do
 			e.knopf:ClearAllPoints()
 			if db[e.key .. "X"] and db[e.key .. "Y"] then
 				e.knopf:SetPoint("CENTER", f, "CENTER", db[e.key .. "X"], db[e.key .. "Y"])
-			elseif not istPaladin then
-				local w = math.rad(240 - ((linksNr[e.key] or 1) - 1) * schritt)
-				e.knopf:SetPoint("CENTER", f, "CENTER", math.cos(w) * R, math.sin(w) * R)
 			else
-				local w = math.rad(e.winkel)
-				e.knopf:SetPoint("CENTER", f, "CENTER", math.cos(w) * (r + 30), math.sin(w) * (r + 30))
+				e.knopf:SetPoint("CENTER", f, "CENTER", Platz(1, linksNr[e.key] or 1, r))
 			end
 		end
 	end
@@ -1984,6 +2190,372 @@ do
 	end
 end
 
+---------------------------------------------------------------------------
+-- Hunter: three arcs and three icons in quadrant 1
+--   outer arc  = ammo: fills with the quiver, number in the gap = shots left
+--                (green from half, yellow under half or no quiver,
+--                 red under 200 or 15 %)
+--   middle arc = aspect: colour of the active aspect, red and flashing without
+--   inner arc  = pet: fills with the pet's health, colour = happiness;
+--                red without a living pet (flashes in combat, with a warning)
+--   icons: 1 ammo (click at a vendor buys), 2 aspect (click casts the last
+--          aspect), 3 pet (click: Call Pet, Revive Pet or Mend Pet)
+-- The data (ammo count, pet happiness) comes from Core.lua (ns.Hunter).
+---------------------------------------------------------------------------
+local Jaeger = {}
+do
+	local H = function() return ns.Hunter end
+	local ASPEKT_FARBE = {
+		hawk = { 0.35, 0.6, 1 }, monkey = { 0.4, 0.85, 0.4 },
+		cheetah = { 0.95, 0.8, 0.2 }, pack = { 0.95, 0.8, 0.2 },
+		beast = { 0.35, 0.6, 1 }, wild = { 0.35, 0.6, 1 },
+	}
+	local ASPEKT_KEY = { [13165] = "hawk", [13163] = "monkey", [5118] = "cheetah",
+		[13159] = "pack", [13161] = "beast", [20043] = "wild" }
+	local RUF_TIER, WIEDERBELEBEN, HEILEN = 883, 982, 136
+	local BILD_MUNITION = "Interface\\Icons\\INV_Ammo_Arrow_02"
+	local BILD_ASPEKT = "Interface\\Icons\\Spell_Nature_RavenForm"
+	local BILD_TIER = "Interface\\Icons\\Ability_Hunter_BeastCall"
+
+	local munBogen, aspBogen, tierBogen
+	if istJaeger then
+		munBogen = Bogen(160, 7)
+		aspBogen = Bogen(146, 4)
+		tierBogen = Bogen(132, 4)
+	end
+
+	local aspekt          -- { name, spell, icon, key } of the active aspect
+	local aspektNamen     -- spell name -> key
+	local munition, munZeit = nil, 0
+	local tierGesundheit = 1
+	local tierTot = false -- pet died and was not revived yet
+
+	local function Kennt(id)
+		return (IsPlayerSpell and IsPlayerSpell(id)) or (IsSpellKnown and IsSpellKnown(id)) or false
+	end
+
+	local function Namen()
+		if aspektNamen then return aspektNamen end
+		local t, voll = {}, true
+		for id, key in pairs(ASPEKT_KEY) do
+			local n = SpellName(id)
+			if n and not Geheim(n) then t[n] = key else voll = false end
+		end
+		if voll then aspektNamen = t end
+		return t
+	end
+
+	-- key of an aspect name, or nil
+	local function AspektKey(name)
+		if type(name) ~= "string" or Geheim(name) then return nil end
+		local k = Namen()[name]
+		if k then return k end
+		local l = name:lower()
+		if l:find("^aspect of") or l:find("^aspekt de") then return "hawk" end
+	end
+
+	local function KenntAspekt()
+		for id in pairs(ASPEKT_KEY) do if Kennt(id) then return true end end
+		return false
+	end
+
+	local function Kurz(n)
+		if n >= 10000 then return string.format("%.1fk", n / 1000) end
+		return tostring(n)
+	end
+
+	Jaeger.munition = Symbol("SquaredAwayArcMunitionSymbol", "munitionX", "munitionY", function()
+		if H() then H().AmmoTooltip() end
+	end)
+	Jaeger.aspekt = Symbol("SquaredAwayArcAspektSymbol", "aspektX", "aspektY", function()
+		ZauberTooltip(aspekt and aspekt.spell, aspekt and aspekt.name, "Kein Aspekt aktiv")
+	end)
+	Jaeger.tier = Symbol("SquaredAwayArcTierSymbol", "tierX", "tierY", function()
+		if H() then H().PetTooltip() end
+		if UnitExists("pet") and not UnitIsDead("pet") and tierGesundheit < 1 then
+			GameTooltip:AddLine("Gesundheit: " .. math.floor(tierGesundheit * 100 + 0.5) .. " %", 1, 1, 1)
+		end
+	end)
+	for _, k in ipairs({ Jaeger.munition, Jaeger.aspekt, Jaeger.tier }) do k:Hide() end
+
+	-- ammo icon: a left-click at a vendor buys the best ammo (no secure button needed)
+	Jaeger.munition:RegisterForClicks("LeftButtonUp")
+	Jaeger.munition:SetScript("OnClick", function()
+		if IsShiftKeyDown() then return end
+		if H() and H().Offer() then H().Buy() end
+	end)
+
+	-- the spell a click on the pet icon casts (set out of combat only)
+	function Jaeger.TierZauber()
+		if not UnitExists("pet") then
+			if tierTot and Kennt(WIEDERBELEBEN) then return WIEDERBELEBEN end
+			if Kennt(RUF_TIER) then return RUF_TIER end
+		elseif UnitIsDead("pet") then
+			if Kennt(WIEDERBELEBEN) then return WIEDERBELEBEN end
+		elseif Kennt(HEILEN) then
+			return HEILEN
+		end
+	end
+
+	-- the aspect a click casts: the last one you used, otherwise Hawk or Monkey
+	function Jaeger.AspektZauber()
+		if aspekt and aspekt.spell then db.letzterAspekt = aspekt.spell end
+		if db.letzterAspekt then return db.letzterAspekt end
+		if Kennt(13165) then return 13165 end
+		if Kennt(13163) then return 13163 end
+	end
+
+	function Jaeger.Layout(r)
+		if not istJaeger then return end
+		BogenSetzen(munBogen, r)
+		BogenSetzen(aspBogen, r - 14)
+		BogenSetzen(tierBogen, r - 26)
+		SymbolPlatz(Jaeger.munition, "munition", 1, 1, r)
+		SymbolPlatz(Jaeger.aspekt, "aspekt", 1, 2, r)
+		SymbolPlatz(Jaeger.tier, "tier", 1, 3, r)
+	end
+
+	-- out of combat: the real buffs
+	function Jaeger.Buffs(liste)
+		if not istJaeger then return end
+		local neu
+		for _, a in ipairs(liste) do
+			local k = a.vonMir and AspektKey(a.name)
+			if k then neu = { name = a.name, spell = a.spell, icon = a.icon, key = k } break end
+		end
+		aspekt = neu
+		if aspekt and aspekt.spell then db.letzterAspekt = aspekt.spell end
+	end
+
+	-- a cast, also in combat while WoW tells the spell
+	function Jaeger.Zauber(spellID, name)
+		if not istJaeger then return end
+		local k = ASPEKT_KEY[spellID] or AspektKey(name)
+		if k then
+			local icon
+			if C_Spell and C_Spell.GetSpellTexture then
+				local ok, t = pcall(C_Spell.GetSpellTexture, spellID)
+				if ok and not Geheim(t) then icon = t end
+			end
+			aspekt = { name = name, spell = spellID, icon = icon, key = k }
+			db.letzterAspekt = spellID
+			return true
+		end
+	end
+
+	function Jaeger.Tot() aspekt = nil end
+
+	local function Fuellen(bogen, anteil, r, g, b, alpha)
+		local n = math.ceil(PUNKTE * math.max(0, math.min(1, anteil)))
+		for i, t in ipairs(bogen) do
+			t:Show()
+			if i <= n then t:SetVertexColor(r, g, b, A(alpha))
+			else t:SetVertexColor(0.25, 0.25, 0.25, A(0.3)) end
+		end
+	end
+	local function Voll(bogen, r, g, b, alpha)
+		for _, t in ipairs(bogen) do t:Show(); t:SetVertexColor(r, g, b, A(alpha)) end
+	end
+	local function Weg(bogen)
+		for _, t in ipairs(bogen) do t:Hide() end
+	end
+
+	-- draws the hunter arcs and icons; returns warning lines for the middle
+	function Jaeger.Zeichnen(puls)
+		local zeilen = {}
+		if not istJaeger then return zeilen end
+		local kampf = ImKampf()
+		local ruhig = UnitIsDeadOrGhost("player") or (UnitOnTaxi and UnitOnTaxi("player"))
+
+		-- ammo (bag scan twice a second is enough)
+		if GetTime() - munZeit > 0.5 then
+			munZeit = GetTime()
+			munition = H() and H().Ammo() or nil
+		end
+		local k = Jaeger.munition
+		if munition then
+			local st = munition
+			local r, g, b = 0.4, 0.85, 0.4
+			if st.count < 200 or st.ratio < 0.15 then r, g, b = 0.89, 0.29, 0.29
+			elseif st.ratio < 0.5 or st.quiverSlots == 0 then r, g, b = 0.95, 0.8, 0.2 end
+			Fuellen(munBogen, st.ratio, r, g, b, 1)
+			zahl:SetText(Kurz(st.count))
+			zahl:SetTextColor(r, g, b)
+			k:Show()
+			k.bild:SetTexture((st.main and GetItemIconFn and GetItemIconFn(st.main)) or BILD_MUNITION)
+			k.bild:SetDesaturated(false)
+			k:SetAlpha(1)
+			local angebot = H() and H().Offer()
+			if angebot then
+				k.text:SetText("+" .. Kurz(angebot.amount))
+				if angebot.worse then k.text:SetTextColor(0.6, 0.6, 0.6) else k.text:SetTextColor(0.4, 1, 0.4) end
+			else
+				k.text:SetText(Kurz(st.count))
+				k.text:SetTextColor(r, g, b)
+			end
+			RandFarbe(k, not (st.count < 200 or st.ratio < 0.15))
+		else
+			Weg(munBogen)
+			zahl:SetText("")
+			k:Hide()
+		end
+
+		-- aspect
+		k = Jaeger.aspekt
+		if KenntAspekt() then
+			if aspekt then
+				local c = ASPEKT_FARBE[aspekt.key] or ASPEKT_FARBE.hawk
+				Voll(aspBogen, c[1], c[2], c[3], 0.8)
+				k.bild:SetTexture(aspekt.icon or BILD_ASPEKT)
+				k.bild:SetDesaturated(false)
+				k:SetAlpha(1)
+				RandFarbe(k, true)
+			else
+				local fehlt = Fehlt(false, true) and not ruhig
+				Voll(aspBogen, 0.95, 0.2, 0.2, fehlt and puls or 0.6)
+				local letzter = db.letzterAspekt
+				local bild = letzter and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(letzter)
+				k.bild:SetTexture((not Geheim(bild) and bild) or BILD_ASPEKT)
+				k.bild:SetDesaturated(true)
+				k:SetAlpha(1)
+				RandFarbe(k, false)
+			end
+			k.text:SetText("")
+			k:Show()
+		else
+			Weg(aspBogen)
+			k:Hide()
+		end
+
+		-- pet
+		k = Jaeger.tier
+		if Kennt(RUF_TIER) then
+			local da = UnitExists("pet")
+			local lebt = da and not UnitIsDead("pet")
+			if da and UnitIsDead("pet") then tierTot = true end
+			if lebt then tierTot = false end
+			if lebt then
+				local hp, max = UnitHealth("pet"), UnitHealthMax("pet")
+				if not Geheim(hp) and not Geheim(max) and max and max > 0 then tierGesundheit = hp / max end
+				local zustand = H() and H().Pet() or "ok"
+				local r, g, b = 0.4, 0.85, 0.4
+				if zustand == "warn" then r, g, b = 0.95, 0.8, 0.2 elseif zustand == "missing" then r, g, b = 0.89, 0.29, 0.29 end
+				Fuellen(tierBogen, tierGesundheit, r, g, b, 0.85)
+				local bild = GetPetIcon and GetPetIcon()
+				k.bild:SetTexture((not Geheim(bild) and bild) or BILD_TIER)
+				k.bild:SetDesaturated(false)
+				k:SetAlpha(1)
+				if tierGesundheit < 1 then
+					k.text:SetText(math.floor(tierGesundheit * 100 + 0.5) .. "%")
+					k.text:SetTextColor(r, g, b)
+				else
+					k.text:SetText("")
+				end
+				RandFarbe(k, zustand ~= "missing")
+			else
+				local blinkt = kampf and not ruhig
+				Voll(tierBogen, 0.95, 0.2, 0.2, blinkt and puls or 0.6)
+				k.bild:SetTexture(BILD_TIER)
+				k.bild:SetDesaturated(true)
+				k:SetAlpha(1)
+				k.text:SetText("")
+				RandFarbe(k, false)
+				if blinkt and db.warnung ~= false then
+					zeilen[#zeilen + 1] = (da or tierTot) and "Dein Tier ist tot!" or "Kein Tier da!"
+				end
+			end
+			k:Show()
+		else
+			Weg(tierBogen)
+			k:Hide()
+		end
+		return zeilen
+	end
+end
+
+-- Alignment ring: invisible; shown thin while moving the arcs (/sqa bogen ziehen)
+local Ring = {}
+do
+	local N = 120
+	local punkte = {}
+	for i = 1, N do
+		local t = f:CreateTexture(nil, "BACKGROUND")
+		t:SetTexture("Interface\\Buttons\\WHITE8x8")
+		t:SetVertexColor(0.5, 0.83, 1, 0.5)
+		t:Hide()
+		punkte[i] = t
+	end
+	function Ring.Layout(r)
+		local R = RingRadius(r)
+		local laenge = 2 * math.pi * R / N
+		for i, t in ipairs(punkte) do
+			local w = 2 * math.pi * (i - 1) / N
+			t:SetSize(laenge + 1, 1)
+			t:ClearAllPoints()
+			t:SetPoint("CENTER", f, "CENTER", math.cos(w) * R, math.sin(w) * R)
+			if t.SetRotation then pcall(t.SetRotation, t, w + math.pi / 2) end
+		end
+	end
+	function Ring.Zeigen(an)
+		for _, t in ipairs(punkte) do t:SetShown(an and true or false) end
+	end
+end
+
+-- Small dot right after the end of the arc at 5 o'clock, next to the bandage
+-- (Andreas, 3 Dec 2026): left-click hides the arcs, right-click opens the
+-- settings. It hides together with the arcs; it never replaces the minimap
+-- button, which brings the arcs back.
+local Punkt = {}
+do
+	local GROESSE = 8
+	local p = CreateFrame("Button", "SquaredAwayArcPunkt", UIParent)
+	p:SetSize(GROESSE + 8, GROESSE + 8) -- a bit bigger than the dot, easier to hit
+	p:SetFrameStrata("MEDIUM")
+	p:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	local t = p:CreateTexture(nil, "ARTWORK")
+	t:SetSize(GROESSE, GROESSE)
+	t:SetPoint("CENTER")
+	t:SetTexture("Interface\\Buttons\\WHITE8x8")
+	if t.SetMask then pcall(t.SetMask, t, "Interface\\CharacterFrame\\TempPortraitAlphaMask") end
+	local function Farbe(hell)
+		local a = db and db.bogenAus and 0.45 or 0.85
+		if hell then a = 1 end
+		t:SetVertexColor(0.50, 0.83, 1.00, a)
+	end
+	p:SetScript("OnClick", function(_, maus)
+		if maus == "RightButton" then
+			if ns.ArcSettings then ns.ArcSettings() end
+		elseif InCombatLockdown() then
+			Print("Im Kampf lassen sich die Bögen nicht ausblenden.")
+		elseif ns.ArcToggle then
+			ns.ArcToggle()
+		end
+		Farbe(true)
+	end)
+	p:SetScript("OnEnter", function(self)
+		local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
+		Farbe(true)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine("Squared Away", 1, 1, 1)
+		GameTooltip:AddLine(db and db.bogenAus and L["Left-click: show the arcs"] or L["Left-click: hide the arcs"], 0.8, 0.8, 0.8)
+		GameTooltip:AddLine(L["Right-click: settings"], 0.8, 0.8, 0.8)
+		GameTooltip:Show()
+	end)
+	p:SetScript("OnLeave", function() Farbe(false); GameTooltip:Hide() end)
+	p:Hide()
+
+	-- on the arc line, a few degrees past its end at 5 o'clock (-60 degrees)
+	function Punkt.Setzen(r)
+		local w = math.rad(-60 - math.deg(2 * math.asin(math.min(1, 7 / r))))
+		p:ClearAllPoints()
+		p:SetPoint("CENTER", f, "CENTER", math.cos(w) * r, math.sin(w) * r)
+	end
+	function Punkt.Zeigen(an)
+		p:SetShown(an and true or false)
+		Farbe(false)
+	end
+end
+
 -- Griff zum Verschieben (nur bei /sqa bogen ziehen)
 local griff = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
 griff:SetSize(60, 24)
@@ -2022,38 +2594,23 @@ Layout = function()
 	BogenSetzen(segenBogen, r - 26)
 	zahl:ClearAllPoints()
 	zahl:SetPoint("CENTER", f, "CENTER", 0, -r + 4)
-	auraKnopf:ClearAllPoints()
-	local ax, ay
-	if db.iconX and db.iconY then
-		ax, ay = db.iconX, db.iconY
-	else
-		-- 7:30 Uhr, knapp außerhalb des Siegel-Bogens
-		local w = math.rad(225)
-		ax, ay = math.cos(w) * (r + 30), math.sin(w) * (r + 30)
-	end
-	auraKnopf:SetPoint("CENTER", f, "CENTER", ax, ay)
-	local sx, sy = ax - 38, ay + 35 -- links über dem Aura-Symbol, wandert mit ihm mit
-	if db.siegelX and db.siegelY then sx, sy = db.siegelX, db.siegelY end
-	siegelKnopf:ClearAllPoints()
-	siegelKnopf:SetPoint("CENTER", f, "CENTER", sx, sy)
-	local gx, gy = ax + 37, ay - 36 -- rechts unter dem Aura-Symbol, wandert mit ihm mit
-	if db.segenX and db.segenY then gx, gy = db.segenX, db.segenY end
-	segenKnopf:ClearAllPoints()
-	segenKnopf:SetPoint("CENTER", f, "CENTER", gx, gy)
-	steinKnopf:ClearAllPoints()
-	if db.steinX and db.steinY then
-		steinKnopf:SetPoint("CENTER", f, "CENTER", db.steinX, db.steinY)
-	else
-		-- 9 Uhr, knapp außerhalb des Siegel-Bogens
-		steinKnopf:SetPoint("CENTER", f, "CENTER", -(r + 30), 0)
-	end
+	-- paladin in quadrant 1, in the order of his arcs from outside in:
+	-- 1 seal, 2 aura, 3 blessing (like the hunter: ammo, aspect, pet)
+	SymbolPlatz(siegelKnopf, "siegel", 1, 1, r)
+	SymbolPlatz(auraKnopf, "icon", 1, 2, r)
+	SymbolPlatz(segenKnopf, "segen", 1, 3, r)
+	SymbolPlatz(steinKnopf, "stein", 2, 1, r)
 	Vorrat.Layout(r)
-	-- ohne Paladin: Elunes Licht auf dem Platz der Aura, direkt neben Schlachtruf
-	Extra.Layout(r, { aura = { ax, ay }, siegel = { sx, sy }, segen = { gx, gy } })
+	Jaeger.Layout(r)
+	Extra.Layout(r)
+	Ring.Layout(r)
+	Punkt.Setzen(r)
 end
 
 local function Zeichnen()
 	if not db then return end
+	-- the dot goes with the arcs; the way back is the minimap button (or /sqa)
+	Punkt.Zeigen(not aus and not db.bogenAus and not Versteckt())
 	if aus or db.bogenAus then f:Hide(); warnung:Hide(); return end
 	local rest = 0
 	if siegelEnde then
@@ -2106,6 +2663,7 @@ local function Zeichnen()
 	if auraFehlt then zeilen[#zeilen + 1] = "Keine Aura aktiv!" end
 	if segenFehlt then zeilen[#zeilen + 1] = "Kein Segen auf dir!" end
 	for _, z in ipairs(Extra.Zeichnen(puls)) do zeilen[#zeilen + 1] = z end
+	for _, z in ipairs(Jaeger.Zeichnen(puls)) do zeilen[#zeilen + 1] = z end
 	if #zeilen > 0 then
 		warnText:SetText(table.concat(zeilen, "\n"))
 		warnung:SetAlpha(puls)
@@ -2141,8 +2699,8 @@ local function Zeichnen()
 	if rest > 0 then
 		zahl:SetText(tostring(math.ceil(rest)))
 		zahl:SetTextColor(r, g, b)
-	else
-		zahl:SetText("")
+	elseif not istJaeger then
+		zahl:SetText("") -- the hunter shows the ammo count there (Jaeger.Zeichnen)
 	end
 
 	-- Siegel-Symbol: Bild des aktiven Siegels, im Kampf ohne Siegel grau
@@ -2214,8 +2772,12 @@ local function Zeichnen()
 		else t:SetVertexColor(0.85, 0.2, 0.2, A(0.6)) end
 	end
 
+	Ring.Zeigen(db.ziehen)
 	-- icons switched off in the settings
 	if ns.ArcSymboleAus then ns.ArcSymboleAus() end
+	-- not wanted in combat or in dungeons: everything was worked out above
+	-- (so the warning in the middle still comes), now the arcs go away
+	if Versteckt() then f:Hide() end
 end
 
 local takt = 0
@@ -2290,6 +2852,7 @@ local function Nachpruefen(grund)
 	buffsGeprueft = true
 	Vorrat.Buffs(liste)
 	Extra.Buffs(liste)
+	Jaeger.Buffs(liste)
 	if segen and segen.ende and segen.ende > 0 then
 		segenEnde = segen.ende
 		db.kenntSegen = true
@@ -2331,7 +2894,24 @@ ev:SetScript("OnEvent", function(self, event, a1, a2, a3)
 			Print("SiegelBogen-Einstellungen übernommen.")
 		end
 		SquaredAwayDB.arc = SquaredAwayDB.arc or {}
-		db = SquaredAwayDB.arc
+		-- settings per character, learned game data for the account (see Core.lua)
+		SquaredAwayCharDB = SquaredAwayCharDB or {}
+		local C = SquaredAwayCharDB
+		local GEMEINSAM = { essenBuffs = true, essenBuffsV = true, wertBuffs = true, wertZauber = true,
+			extraDauer = true, extraBuff = true, steinEnchants = true, siegelDauern = true, minimapWinkel = true }
+		C.arc = C.arc or {}
+		if not C.arcV then
+			-- first login after the change: start with the old shared settings
+			for k, v in pairs(SquaredAwayDB.arc) do
+				if not GEMEINSAM[k] and C.arc[k] == nil then C.arc[k] = ns.Kopie(v) end
+			end
+			-- the minimap button is one setting for the whole account now
+			if SquaredAwayDB.minimapHidden == nil and SquaredAwayDB.arc.minimapAus then
+				SquaredAwayDB.minimapHidden = true
+			end
+			C.arcV = 1
+		end
+		db = ns.Geteilt(SquaredAwayDB.arc, C.arc, GEMEINSAM)
 		-- 0.20.1: learned food buffs could contain scroll buffs; forget them
 		-- once, they are learned again at the next meal
 		if (db.essenBuffsV or 1) < 2 then
@@ -2362,6 +2942,11 @@ ev:SetScript("OnEvent", function(self, event, a1, a2, a3)
 			db.segenX, db.segenY = nil, nil
 			db.segenStandard2 = true
 		end
+		-- 3 Dec 2026: all icons on the alignment ring; hand-moved places once cleared
+		if not db.ringLayout then
+			SymboleZurueck()
+			db.ringLayout = true
+		end
 		-- Standardgröße 250 (vorher 160, davor 110)
 		if not db.radius or db.radius == 110 then db.radius = 250 end
 		db.x = db.x or 0
@@ -2369,12 +2954,24 @@ ev:SetScript("OnEvent", function(self, event, a1, a2, a3)
 		if db.y == nil or (db.y == -20 and db.x == 0) then db.y = 30 end
 		Extra.Pruefen()
 		Layout()
-		if ns.ArcMinimap then ns.ArcMinimap() end
+		-- one settings window for every class (Core.lua routes there)
+		ns.ArcAktiv = true
+		if istJaeger then
+			-- the hunter strip in Core.lua stays hidden; its minimap button
+			-- (left-click) shows and hides the arcs instead of the strip
+			-- below the hunter's own aspect reminder sits at 0, 120: go higher
+			warnung:ClearAllPoints()
+			warnung:SetPoint("CENTER", UIParent, "CENTER", 0, 170)
+		elseif ns.ArcMinimap then
+			ns.ArcMinimap()
+		end
 		self:RegisterEvent("SPELLS_CHANGED")
 		self:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 		self:RegisterUnitEvent("UNIT_AURA", "player")
 		self:RegisterEvent("PLAYER_REGEN_ENABLED")
 		self:RegisterEvent("PLAYER_REGEN_DISABLED")
+		self:RegisterEvent("PLAYER_ENTERING_WORLD")
+		self:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 		self:RegisterEvent("PLAYER_DEAD")
 		self:RegisterEvent("PLAYER_ALIVE")
 		self:RegisterEvent("PLAYER_UNGHOST")
@@ -2402,6 +2999,7 @@ ev:SetScript("OnEvent", function(self, event, a1, a2, a3)
 		end
 		local name = SpellName(spellID)
 		if Extra.Zauber(spellID, name) then return end
+		if Jaeger.Zauber(spellID, name) then return end
 		if Geheim(name) then Test("Zaubername ist gesperrt."); return end
 		local art = Art(name)
 		if not art then return end
@@ -2459,12 +3057,17 @@ ev:SetScript("OnEvent", function(self, event, a1, a2, a3)
 		if not ImKampf() then SteinLesen() end
 
 	elseif event == "PLAYER_REGEN_ENABLED" then
+		if ns.ArcKlickTreiberOffen and ns.ArcKlickTreiberOffen() then ns.ArcKlickTreiber() end
 		C_Timer.After(0.5, function() Nachpruefen("Kampfende") end)
+
+	elseif event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
+		if ns.ArcKlickTreiber then ns.ArcKlickTreiber() end
 
 	elseif event == "PLAYER_DEAD" then
 		siegelEnde, auraAktiv, auraSpell, auraIcon = nil, nil, nil, nil
 		segenEnde, segenName = nil, nil
 		Extra.Tot()
+		Jaeger.Tot()
 
 	elseif event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
 		C_Timer.After(1, function() Nachpruefen() end)
@@ -2479,11 +3082,33 @@ end)
 ---------------------------------------------------------------------------
 do
 	local knoepfe = {}
+	-- the click buttons sit in a secure frame: only a state driver can hide
+	-- them in combat ("[combat] hide"), plain code may not touch them there
+	local huelle = CreateFrame("Frame", "SquaredAwayArcKlicks", UIParent, "SecureHandlerStateTemplate")
+	huelle:SetAllPoints(UIParent)
+	local treiberOffen = false
+	function ns.ArcKlickTreiber()
+		if not db then return end
+		if InCombatLockdown() then treiberOffen = true; return end
+		treiberOffen = false
+		local regel = "show"
+		if db.instanzAus and InInstanz() then
+			regel = "hide"
+		elseif db.kampfAus then
+			regel = "[combat] hide; show"
+		end
+		UnregisterStateDriver(huelle, "visibility")
+		RegisterStateDriver(huelle, "visibility", regel)
+	end
+	function ns.ArcKlickTreiberOffen() return treiberOffen end
 
 	-- art: "item" (Gegenstand benutzen) oder "spell" (Fähigkeit wirken)
+	-- einheit "player": wirkt immer auf dich, auch wenn jemand anderes im Ziel ist
+	-- (Andreas, 4 Dez 2026). Nicht bei Rüstungsset und Stein (zielen auf einen
+	-- Ausrüstungsplatz) und nicht beim Tier (Tier heilen braucht das Tier).
 	local function KlickKnopf(symbol, ziel, art, einheit)
 		art = art or "item"
-		local b = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+		local b = CreateFrame("Button", nil, huelle, "SecureActionButtonTemplate")
 		b:SetFrameStrata(symbol:GetFrameStrata())
 		b:SetFrameLevel(symbol:GetFrameLevel() + 5)
 		b:RegisterForClicks("AnyUp", "AnyDown")
@@ -2526,7 +3151,7 @@ do
 	KlickKnopf(Vorrat.essen, function()
 		local id = Vorrat.EssenZiel()
 		if id then return id, nil, " essen (" .. (GetItemCountFn(id) or 0) .. " dabei)" end
-	end)
+	end, "item", "player")
 	-- Rüstungsset: auf den ersten Platz ohne Set
 	KlickKnopf(Vorrat.set, function()
 		local id, slot, platz = Vorrat.SetZiel()
@@ -2536,12 +3161,17 @@ do
 	KlickKnopf(Vorrat.werte, function()
 		local id, wert = Vorrat.WerteZiel()
 		if id then return id, nil, " benutzen (" .. wert .. ")" end
-	end)
+	end, "item", "player")
 	-- Heiltrank: trinken
 	KlickKnopf(Vorrat.trank, function()
 		local id = Vorrat.TrankZiel()
 		if id then return id, nil, " trinken (" .. (GetItemCountFn(id) or 0) .. " dabei)" end
-	end)
+	end, "item", "player")
+	-- Manatrank: trinken
+	KlickKnopf(Vorrat.mana, function()
+		local id = Vorrat.ManaZiel()
+		if id then return id, nil, " trinken (" .. (GetItemCountFn(id) or 0) .. " dabei)" end
+	end, "item", "player")
 	-- Verband: auf dich selbst
 	KlickKnopf(Vorrat.verband, function()
 		local id = Vorrat.VerbandZiel()
@@ -2552,11 +3182,11 @@ do
 		KlickKnopf(siegelKnopf, function()
 			if siegelSpell then db.letztesSiegel = siegelSpell end
 			return db.letztesSiegel
-		end, "spell")
+		end, "spell", "player")
 		KlickKnopf(auraKnopf, function()
 			if auraSpell then db.letzteAura = auraSpell end
 			return db.letzteAura
-		end, "spell")
+		end, "spell", "player")
 		KlickKnopf(segenKnopf, function()
 			if segenSpell then db.letzterSegen = segenSpell end
 			return db.letzterSegen
@@ -2566,7 +3196,7 @@ do
 	-- Ruhestein
 	KlickKnopf(Vorrat.heim, function()
 		if (GetItemCountFn(Vorrat.RUHESTEIN) or 0) > 0 then return Vorrat.RUHESTEIN, nil, " benutzen" end
-	end)
+	end, "item", "player")
 	-- Waffe: bester Stein aus der Tasche auf die Haupthand
 	KlickKnopf(steinKnopf, function()
 		local art = Schneide()
@@ -2575,11 +3205,17 @@ do
 		if id and (GetItemCountFn(id) or 0) > 0 then return id, 16, " auf die Waffe" end
 	end)
 
+	-- Jäger: Aspekt (zuletzt benutzter) und Tier (rufen, wiederbeleben, heilen)
+	if istJaeger then
+		KlickKnopf(Jaeger.aspekt, function() return Jaeger.AspektZauber() end, "spell", "player")
+		KlickKnopf(Jaeger.tier, function() return Jaeger.TierZauber() end, "spell")
+	end
+
 	-- Elunes Licht, Schlachtruf: Klick wirkt die Fähigkeit
 	for _, e in ipairs(Extra.Eintraege) do
 		KlickKnopf(e.knopf, function()
 			if e.spell then return e.spell end
-		end, "spell")
+		end, "spell", "player")
 	end
 
 	local function Aktualisieren()
@@ -2654,7 +3290,7 @@ ns.ArcCommand = function(msg)
 			or "Bögen festgemacht.")
 	elseif befehl == "groesse" or befehl == "größe" then
 		local n = tonumber(rest)
-		if not n or n < 60 or n > 300 then Print("So geht's: /sqa bogen groesse 250 (zwischen 60 und 300)"); return end
+		if not n or n < 60 or n > 400 then Print("So geht's: /sqa bogen groesse 250 (zwischen 60 und 400)"); return end
 		db.radius = n
 		Layout()
 		Print("Größe: " .. n)
@@ -2686,6 +3322,8 @@ ns.ArcCommand = function(msg)
 	elseif befehl == "warnung" then
 		db.warnung = (db.warnung == false) and true or false
 		Print("Warnung bei fehlender Aura oder fehlendem Segen: " .. (db.warnung and "an" or "aus"))
+	elseif befehl == "config" or befehl == "einstellungen" or befehl == "settings" then
+		if ns.ArcSettings then ns.ArcSettings() end
 	elseif befehl == "fertigkeit" then
 		-- Prüfung: was liefert das Spiel zur Waffenfertigkeit?
 		local id = GetInventoryItemID("player", 16)
@@ -2715,23 +3353,28 @@ ns.ArcCommand = function(msg)
 	elseif befehl == "symbol" then
 		db.iconX, db.iconY, db.segenX, db.segenY, db.siegelX, db.siegelY, db.steinX, db.steinY = nil, nil, nil, nil, nil, nil, nil, nil
 		db.essenX, db.essenY, db.setX, db.setY, db.werteX, db.werteY, db.heimX, db.heimY = nil, nil, nil, nil, nil, nil, nil, nil
-		db.verbandX, db.verbandY, db.trankX, db.trankY = nil, nil, nil, nil
+		db.verbandX, db.verbandY, db.trankX, db.trankY, db.manaX, db.manaY = nil, nil, nil, nil, nil, nil
+		db.munitionX, db.munitionY, db.aspektX, db.aspektY, db.tierX, db.tierY = nil, nil, nil, nil, nil, nil
+		SymboleZurueck()
 		Layout()
-		Print("Symbole zurück: Aura 7:30, Segen rechts darunter, Siegel links darüber, ab 9 Uhr Waffe, Essen, Sets, Werte, Ruhestein; Verband bei 5 Uhr, Heiltrank darüber.")
+		Print("Icons zurück: ab 7 Uhr Klassen-Icons, ab 9 Uhr Waffe, Essen, Sets, Werte, Ruhestein; ab 5 Uhr Verband, Heiltrank, Manatrank.")
 	elseif befehl == "reset" then
 		db.x, db.y, db.radius = 0, 30, 250
 		db.iconX, db.iconY, db.segenX, db.segenY, db.siegelX, db.siegelY, db.steinX, db.steinY = nil, nil, nil, nil, nil, nil, nil, nil
 		db.essenX, db.essenY, db.setX, db.setY, db.werteX, db.werteY, db.heimX, db.heimY = nil, nil, nil, nil, nil, nil, nil, nil
-		db.verbandX, db.verbandY, db.trankX, db.trankY = nil, nil, nil, nil
+		db.verbandX, db.verbandY, db.trankX, db.trankY, db.manaX, db.manaY = nil, nil, nil, nil, nil, nil
+		db.munitionX, db.munitionY, db.aspektX, db.aspektY, db.tierX, db.tierY = nil, nil, nil, nil, nil, nil
+		SymboleZurueck()
 		Layout()
 		Print("Position und Größe zurückgesetzt.")
 	else
 		Print("Befehle:")
+		print("  /sqa bogen config   Einstellungen der Bögen (Größe, Deckkraft, Icons)")
 		print("  /sqa bogen ziehen   Bögen zeigen und verschieben (nochmal: festmachen)")
 		print("  /sqa bogen groesse <60-300>   Größe des Bogens")
 		print("  /sqa bogen x <Zahl> | /sqa bogen y <Zahl>   Position genau setzen (y plus = höher)")
 		print("  /sqa bogen hoch | runter | links | rechts [Schritt]   um 10 (oder Schritt) verschieben")
-		print("  /sqa bogen symbol   Symbole zurück: Aura 7:30, Segen rechts darunter, Siegel links darüber (verschieben: Umschalt + ziehen)")
+		print("  /sqa bogen symbol   alle Icons zurück an ihren Platz am Ausrichtungsring (verschieben: Umschalt + ziehen)")
 		print("  /sqa bogen deckkraft <10-100>   Deckkraft der Bögen in Prozent")
 		print("  /sqa bogen warnung   Blinken und Meldung bei fehlender Aura oder fehlendem Segen an/aus")
 		print("  /sqa bogen reset   Position und Größe zurücksetzen")
@@ -2753,21 +3396,29 @@ do
 	-- left column: item icons in the order they sit on the arc (top to bottom),
 	-- right column: auras, blessings, shouts and the like
 	local SYMBOLE = {
-		{ key = "trank", label = L["Healing potion"], frame = function() return Vorrat.trank end },
-		{ key = "verband", label = L["Bandage"], frame = function() return Vorrat.verband end },
-		{ key = "heim", label = L["Hearthstone"], frame = function() return Vorrat.heim end },
-		{ key = "werte", label = L["Stat buffs"], frame = function() return Vorrat.werte end },
-		{ key = "set", label = L["Armor kits"], frame = function() return Vorrat.set end },
-		{ key = "essen", label = L["Food"], frame = function() return Vorrat.essen end },
-		{ key = "stein", label = L["Weapon stone"], frame = function() return steinKnopf end },
+		-- q = quadrant, nr = slot on the arc
+		{ key = "mana", q = 4, nr = 3, label = L["Mana potion"], nurMana = true, frame = function() return Vorrat.mana end },
+		{ key = "trank", q = 4, nr = 2, label = L["Healing potion"], frame = function() return Vorrat.trank end },
+		{ key = "verband", q = 4, nr = 1, label = L["Bandage"], frame = function() return Vorrat.verband end },
+		{ key = "heim", q = 2, nr = 5, label = L["Hearthstone"], frame = function() return Vorrat.heim end },
+		{ key = "werte", q = 2, nr = 4, label = L["Stat buffs"], frame = function() return Vorrat.werte end },
+		{ key = "set", q = 2, nr = 3, label = L["Armor kits"], frame = function() return Vorrat.set end },
+		{ key = "essen", q = 2, nr = 2, label = L["Food"], frame = function() return Vorrat.essen end },
+		{ key = "stein", q = 2, nr = 1, label = L["Weapon stone"], frame = function() return steinKnopf end },
 	}
 	if istPaladin then
-		tinsert(SYMBOLE, { key = "aura", rechts = true, label = L["Aura"], frame = function() return auraKnopf end })
-		tinsert(SYMBOLE, { key = "segen", rechts = true, label = L["Blessing"], frame = function() return segenKnopf end })
-		tinsert(SYMBOLE, { key = "siegel", rechts = true, label = L["Seal"], frame = function() return siegelKnopf end })
+		tinsert(SYMBOLE, { key = "siegel", q = 1, nr = 1, label = L["Seal"], frame = function() return siegelKnopf end })
+		tinsert(SYMBOLE, { key = "aura", q = 1, nr = 2, label = L["Aura"], frame = function() return auraKnopf end })
+		tinsert(SYMBOLE, { key = "segen", q = 1, nr = 3, label = L["Blessing"], frame = function() return segenKnopf end })
+	end
+	if istJaeger then
+		tinsert(SYMBOLE, { key = "munition", q = 1, nr = 1, label = L["Ammo"], frame = function() return Jaeger.munition end })
+		tinsert(SYMBOLE, { key = "aspekt", q = 1, nr = 2, label = L["Aspect"], frame = function() return Jaeger.aspekt end })
+		tinsert(SYMBOLE, { key = "tier", q = 1, nr = 3, label = L["Pet"], frame = function() return Jaeger.tier end })
 	end
 	for _, e in ipairs(Extra.Eintraege) do
-		tinsert(SYMBOLE, { key = e.key, extra = e, rechts = true, label = e.key == "elune" and L["Elune's Light"] or L["Battle Shout"],
+		-- after the class icons in quadrant 1: Battle Shout, then Elune's Light
+		tinsert(SYMBOLE, { key = e.key, extra = e, q = 1, nr = e.key == "schlachtruf" and 10 or 11, label = L[e.label],
 			frame = function() return e.knopf end })
 	end
 
@@ -2851,8 +3502,22 @@ do
 	local elemente = {} -- refreshed when the window opens
 
 	-- Sliding switch: blue with the knob on the right = on, grey = off
-	local function Schalter(w, label, x, y, get, set)
+	-- tooltip on any control: label in white, explanation below
+	local function Tipp(w, titel, text)
+		if not text then return w end
+		w:HookScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:AddLine(titel, 1, 1, 1)
+			GameTooltip:AddLine(text, 0.8, 0.8, 0.8, true)
+			GameTooltip:Show()
+		end)
+		w:HookScript("OnLeave", function() GameTooltip:Hide() end)
+		return w
+	end
+
+	local function Schalter(w, label, x, y, get, set, tipp)
 		local b = CreateFrame("Button", nil, w)
+		Tipp(b, label, tipp)
 		b:SetSize(176, 22)
 		b:SetPoint("TOPLEFT", x, y)
 		local H, B = 14, 28
@@ -2892,7 +3557,7 @@ do
 	end
 
 	-- Flat slider with value text on the right
-	local function Regler(w, label, x, y, breite, minV, maxV, schritt, get, set, anzeige)
+	local function Regler(w, label, x, y, breite, minV, maxV, schritt, get, set, anzeige, tipp)
 		local text = w:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 		text:SetPoint("TOPLEFT", x, y)
 		text:SetText(label)
@@ -2905,6 +3570,7 @@ do
 		s:SetPoint("TOPLEFT", x, y - 22)
 		Flach(s, { 0.10, 0.11, 0.14, 1 })
 		s:SetThumbTexture("Interface\\Buttons\\WHITE8x8")
+		Tipp(s, label, tipp)
 		local daumen = s:GetThumbTexture()
 		daumen:SetSize(10, 16)
 		daumen:SetVertexColor(ACCENT[1], ACCENT[2], ACCENT[3])
@@ -2947,30 +3613,61 @@ do
 	-----------------------------------------------------------------------
 	-- Settings window
 	-----------------------------------------------------------------------
-	local fenster = Fenster("SquaredAwayArcSettings", 400, 456, "Squared Away")
+	local fenster = Fenster("SquaredAwayArcSettings", 400, 508, "Squared Away")
 
 	Ueberschrift(fenster, L["Arcs"], -52)
-	Regler(fenster, L["Size"], 18, -70, 250, 60, 300, 10,
+	Regler(fenster, L["Size"], 18, -70, 250, 60, 400, 10,
 		function() return db and db.radius or 250 end,
-		function(v) db.radius = v; Layout() end)
+		function(v) db.radius = v; Layout() end, nil, L["How big the arcs are. The mouse wheel works too."])
 	Regler(fenster, L["Opacity"], 18, -116, 250, 10, 100, 5,
 		function() return db and db.deckkraft or 100 end,
 		function(v) db.deckkraft = v end,
-		function(v) return v .. " %" end)
+		function(v) return v .. " %" end, L["How strongly the arcs are drawn. Lower lets more of the game show through."])
 	Schalter(fenster, L["Warning in the middle of the screen"], 18, -164,
 		function() return db and db.warnung ~= false end,
-		function(an) db.warnung = an end)
+		function(an) db.warnung = an end, L["Flashing text in the middle of the screen when something important is missing, for example Battle Shout, your aura or your pet."])
+	-- the hunter uses the minimap button from Core.lua (arrow or rifle icon)
 	Schalter(fenster, L["Minimap button"], 18, -190,
-		function() return db and not db.minimapAus end,
-		function(an) db.minimapAus = (not an) or nil; if ns.ArcMinimap then ns.ArcMinimap() end end)
+		function()
+			if istJaeger and ns.Hunter then return not ns.Hunter.MinimapHidden() end
+			return not (SquaredAwayDB and SquaredAwayDB.minimapHidden)
+		end,
+		function(an)
+			if istJaeger and ns.Hunter then ns.Hunter.SetMinimapHidden(not an); return end
+			SquaredAwayDB.minimapHidden = (not an) or nil; if ns.ArcMinimap then ns.ArcMinimap() end
+		end, L["The round button at the minimap. Left-click shows or hides the arcs, right-click opens these settings."])
+	-- arcs on or off, the same as a left-click on the small dot at 5 o'clock
+	local bogenSchalter = Schalter(fenster, L["Show the arcs"], 210, -190,
+		function() return db and not db.bogenAus end,
+		function(an)
+			if InCombatLockdown() then
+				Print("Im Kampf lassen sich die Bögen nicht ausblenden.")
+				return
+			end
+			db.bogenAus = (not an) or nil
+			if an then Zeichnen() end
+		end, L["Shows or hides the arcs and icons. The same as a left-click on the small blue dot at 5 o'clock. Not possible in combat."])
+	ns.ArcBogenSchalter = bogenSchalter
+	-- show the arcs in combat / in dungeons and raids (Andreas, 4 Dec 2026)
+	Schalter(fenster, L["Show in combat"], 18, -216,
+		function() return db and not db.kampfAus end,
+		function(an) db.kampfAus = (not an) or nil; ns.ArcKlickTreiber() end, L["Off: arcs, icons and the blue dot disappear while you fight and come back afterwards. Warnings in the middle of the screen still come."])
+	Schalter(fenster, L["Show in dungeons"], 210, -216,
+		function() return db and not db.instanzAus end,
+		function(an) db.instanzAus = (not an) or nil; ns.ArcKlickTreiber() end, L["Off: arcs, icons and the blue dot stay hidden in dungeons and raids. Warnings in the middle of the screen still come."])
 	-- shopping list: open by itself at mailbox and auction house (account-wide)
-	Schalter(fenster, L["Open the shopping list at mailbox and auction house"], 18, -216,
-		function() return not (SquaredAwayDB and SquaredAwayDB.shopAutoAus) end,
-		function(an) SquaredAwayDB = SquaredAwayDB or {}; SquaredAwayDB.shopAutoAus = (not an) or nil end):SetWidth(360)
+	Schalter(fenster, L["Open the shopping list at mailbox and auction house"], 18, -242,
+		function() return not ns.KontoUndChar().shopAutoAus end,
+		function(an) ns.KontoUndChar().shopAutoAus = (not an) or nil end, L["Opens the shopping list by itself when you open a mailbox or the auction house."]):SetWidth(360)
+	-- shopping list: open by itself at a vendor when something can be sold (Andreas, 4 Dec 2026)
+	Schalter(fenster, L["Open the shopping list at vendors"], 18, -268,
+		function() return not ns.KontoUndChar().shopHaendlerAus end,
+		function(an) ns.KontoUndChar().shopHaendlerAus = (not an) or nil end, L["Opens the shopping list by itself at a vendor when something on the sell list can be sold there."]):SetWidth(360)
 
 	local zieh = Knopf(fenster, L["Move"], 112)
-	zieh:SetPoint("TOPLEFT", 18, -250)
+	zieh:SetPoint("TOPLEFT", 18, -302)
 	local function ZiehText() zieh.text:SetText(db and db.ziehen and L["Lock"] or L["Move"]) end
+	Tipp(zieh, L["Move"] .. " / " .. L["Lock"], L["Move: drag the arcs with the mouse, the alignment ring shows. Click again (Lock) when you are done."])
 	zieh:SetScript("OnClick", function()
 		db.ziehen = not db.ziehen
 		if db.ziehen then griff:Show() else griff:Hide() end
@@ -2978,6 +3675,7 @@ do
 	end)
 	local mitte = Knopf(fenster, L["Reset position"], 120)
 	mitte:SetPoint("LEFT", zieh, "RIGHT", 8, 0)
+	Tipp(mitte, L["Reset position"], L["Puts the arcs back in the middle of the screen at the normal size."])
 	mitte:SetScript("OnClick", function()
 		db.x, db.y, db.radius = 0, 30, 250
 		Layout()
@@ -2985,8 +3683,9 @@ do
 	end)
 	local symZurueck = Knopf(fenster, L["Reset icons"], 120)
 	symZurueck:SetPoint("LEFT", mitte, "RIGHT", 8, 0)
+	Tipp(symZurueck, L["Reset icons"], L["Puts every icon you moved by hand back on its place at the arc."])
 	symZurueck:SetScript("OnClick", function()
-		for _, k in ipairs({ "icon", "segen", "siegel", "stein", "essen", "set", "werte", "heim", "verband", "trank", "elune", "schlachtruf" }) do
+		for _, k in ipairs(SYMBOL_KEYS) do
 			db[k .. "X"], db[k .. "Y"] = nil, nil
 		end
 		Layout()
@@ -2994,44 +3693,109 @@ do
 
 	-- Icon switches: built when the window opens the first time, because only
 	-- then we know whether you have Battle Shout or Elune's Light
-	Ueberschrift(fenster, L["Icons"], -294)
+	Ueberschrift(fenster, L["Icons"], -346)
 	local gebaut = false
 	local function SymbolSchalterBauen()
 		if gebaut then return end
 		gebaut = true
-		local reihe = { [0] = 0, [1] = 0 }
+		-- Laid out like the arc (Andreas, 3 Dec 2026): left column = quadrant 2
+		-- above quadrant 1, right column = quadrant 3 above quadrant 4. Inside a
+		-- quadrant slot 1 is at the bottom, as on the arc (hunter: ammo bottom left).
+		local quad = { {}, {}, {}, {} }
 		for _, sy in ipairs(SYMBOLE) do
-			if not sy.extra or sy.extra.spell then
-				local spalte = sy.rechts and 1 or 0
-				local zeile = reihe[spalte]
-				reihe[spalte] = zeile + 1
-				Schalter(fenster, sy.label, 18 + spalte * 186, -312 - zeile * 26,
-					function() return not (db and db.symbolAus and db.symbolAus[sy.key]) end,
-					function(an)
-						db.symbolAus = db.symbolAus or {}
-						db.symbolAus[sy.key] = (not an) or nil
-					end)
+			if (not sy.extra or sy.extra.spell) and not (sy.nurMana and not Vorrat.mitMana) then
+				tinsert(quad[sy.q], sy)
 			end
 		end
-		local zeilen = math.max(reihe[0], reihe[1])
+		for _, l in ipairs(quad) do
+			table.sort(l, function(x, y) return x.nr < y.nr end)
+		end
+		local oben = math.max(#quad[2], #quad[3])
+		local unten = math.max(#quad[1], #quad[4])
+		local LUECKE = (oben > 0 and unten > 0) and 12 or 0
+		-- what each icon does, shown in the switch tooltip
+		local SYMBOL_TIPP = {
+			mana = L["Mana potion: shown only when you carry one. A click drinks it."],
+			trank = L["Healing potion: always shown, grey with a red border when you have none. A click drinks it."],
+			verband = L["Bandage: always shown, grey with a red border when you have none. A click puts it on you."],
+			heim = L["Hearthstone with its cooldown. A click uses it."],
+			werte = L["Stat buffs from scrolls and elixirs. From other players only Fortitude, Arcane Intellect and Divine Spirit count, because a scroll does not stack with them. A click uses one for the first missing stat."],
+			set = L["Armor kits on chest, legs, hands and feet. A click puts the best kit on the first slot without one."],
+			essen = L["Well Fed with the minutes left. A click eats the best food in your bags."],
+			stein = L["Weapon with stone and weapon skill (yellow while it rises, green when full). A click puts the best stone on your main hand."],
+			siegel = L["Your seal. A click casts the seal you used last."],
+			aura = L["Your aura. A click casts the aura you used last."],
+			segen = L["Your blessing. A click casts the blessing you used last on you."],
+			munition = L["Ammo and quiver fill. At a vendor a click buys the best ammo."],
+			aspekt = L["Your aspect. A click casts the aspect you used last."],
+			tier = L["Your pet. A click calls, revives or heals it."],
+			schlachtruf = L["Battle Shout with the time left. A click casts it."],
+			elune = L["Elune's Light: arc while it runs, then the cooldown. A click casts it."],
+		}
+		local function Bauen(sy, spalte, zeile, versatz)
+			local tipp = SYMBOL_TIPP[sy.key] or (sy.extra and L["Race ability with its cooldown. A click uses it."]) or nil
+			tipp = (tipp and (tipp .. "\n\n") or "") .. L["Shows or hides this icon on the arc."]
+			Schalter(fenster, sy.label, 18 + spalte * 186, -364 - zeile * 26 - versatz,
+				function() return not (db and db.symbolAus and db.symbolAus[sy.key]) end,
+				function(an)
+					db.symbolAus = db.symbolAus or {}
+					db.symbolAus[sy.key] = (not an) or nil
+				end, tipp)
+		end
+		for i, sy in ipairs(quad[2]) do Bauen(sy, 0, oben - i, 0) end
+		for i, sy in ipairs(quad[3]) do Bauen(sy, 1, oben - i, 0) end
+		for i, sy in ipairs(quad[1]) do Bauen(sy, 0, oben + unten - i, LUECKE) end
+		for i, sy in ipairs(quad[4]) do Bauen(sy, 1, oben + unten - i, LUECKE) end
+		-- a cross in the slider blue splits the list into the four quadrants:
+		-- horizontal = 9 to 3 o'clock, vertical = 12 to 6 o'clock
+		local BLAU = { 0.50, 0.83, 1.00 }
+		if LUECKE > 0 then
+			local quer = fenster:CreateTexture(nil, "ARTWORK")
+			quer:SetColorTexture(BLAU[1], BLAU[2], BLAU[3], 1)
+			quer:SetHeight(1)
+			quer:SetPoint("TOPLEFT", 18, -364 - oben * 26 - 4)
+			quer:SetPoint("TOPRIGHT", -18, -364 - oben * 26 - 4)
+		end
+		local laengs = fenster:CreateTexture(nil, "ARTWORK")
+		laengs:SetColorTexture(BLAU[1], BLAU[2], BLAU[3], 1)
+		laengs:SetWidth(1)
+		laengs:SetPoint("TOPLEFT", 196, -360)
+		laengs:SetHeight((oben + unten) * 26 + LUECKE)
+		local zeilen = oben + unten + LUECKE / 26
 		local hinweis = fenster:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-		hinweis:SetPoint("TOPLEFT", 18, -316 - zeilen * 26)
+		hinweis:SetPoint("TOPLEFT", 18, -368 - zeilen * 26)
 		hinweis:SetPoint("RIGHT", fenster, "RIGHT", -18, 0)
 		hinweis:SetJustifyH("LEFT")
 		hinweis:SetText(L["Move a single icon: Shift + drag it."])
-		fenster:SetHeight(394 + zeilen * 26)
+		local extra = 0
+		-- hunter only: reminders and how much ammo to carry
+		if istJaeger and ns.Hunter then
+			local H = ns.Hunter
+			local y = -368 - zeilen * 26 - 30
+			Ueberschrift(fenster, L["Hunter"], y)
+			Schalter(fenster, L["Flash \"No aspect active!\""], 18, y - 18,
+				function() return H.Shown("aspect") end,
+				function(an) H.SetShown("aspect", an) end, L["Flashing warning in the middle of the screen when no aspect is active."]):SetWidth(360)
+			Schalter(fenster, L["Flash \"Set your pet to Passive!\" in dungeons"], 18, y - 44,
+				function() return H.Shown("petpassive") end,
+				function(an) H.SetShown("petpassive", an) end, L["In a dungeon or raid: flashing warning while your pet is not on Passive, so it does not pull by mistake. Only out of combat."]):SetWidth(360)
+			Regler(fenster, L["Ammo to carry"], 18, y - 74, 250, 0, 10, 1,
+				function() return H.AmmoStacks() end,
+				function(v) H.SetAmmoStacks(v) end,
+				function(v) return v == 0 and L["fill the quiver"] or L["%d stacks"]:format(v) end, L["How much ammo a click on the ammo icon buys at a vendor: 0 fills the quiver, otherwise this many stacks."])
+			extra = 130
+		end
+		fenster:SetHeight(446 + zeilen * 26 + extra)
 	end
 
 	local info = Knopf(fenster, L["Info"], 112)
 	info:SetPoint("BOTTOMLEFT", 18, 16)
+	Tipp(info, L["Info"], L["Explains what the arcs, icons and clicks mean."])
 	local liste = Knopf(fenster, L["Shopping list"], 120)
 	liste:SetPoint("LEFT", info, "RIGHT", 8, 0)
+	Tipp(liste, L["Shopping list"], L["Opens the shopping list: what to buy for your level and what you can sell."])
 	liste:SetScript("OnClick", function()
-		if ns.ToggleShopping and SquaredAwayDB and SquaredAwayDB.shopList then
-			ns.ToggleShopping()
-		else
-			Print(L["The shopping list is made on your hunter."])
-		end
+		if ns.ToggleShopping then ns.ToggleShopping() end
 	end)
 
 	fenster:SetScript("OnShow", function()
@@ -3051,7 +3815,7 @@ do
 		local r = (Minimap:GetWidth() / 2) + 5
 		mm:ClearAllPoints()
 		mm:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * r, math.sin(a) * r)
-		mm:SetShown(not db.minimapAus)
+		mm:SetShown(not SquaredAwayDB.minimapHidden)
 	end
 	function ns.ArcMinimap()
 		if not db or not Minimap then return end
@@ -3108,6 +3872,17 @@ do
 		mm = b
 		MinimapSetzen()
 	end
+
+	-- for the hunter's minimap button in Core.lua
+	function ns.ArcToggle()
+		db.bogenAus = (not db.bogenAus) or nil
+		if not db.bogenAus then Zeichnen() end
+		-- keep the switch in an open settings window in step
+		if ns.ArcBogenSchalter and ns.ArcBogenSchalter.Auffrischen then ns.ArcBogenSchalter:Auffrischen() end
+	end
+	function ns.ArcHidden() return db and db.bogenAus end
+	-- icon switch in the settings (key as in SYMBOLE), for the shopping list
+	function ns.ArcSymbolAn(key) return not (db and db.symbolAus and db.symbolAus[key]) end
 
 	function ns.ArcSettings()
 		if fenster:IsShown() then fenster:Hide() else fenster:Show() end
@@ -3167,10 +3942,13 @@ do
 		local function Add(t) z[#z + 1] = t end
 		local extras = {}
 		for _, e in ipairs(Extra.Eintraege) do
-			if e.spell then extras[#extras + 1] = e.key == "elune" and L["Elune's Light"] or L["Battle Shout"] end
+			if e.spell then extras[#extras + 1] = L[e.label] end
 		end
-		if istPaladin or #extras > 0 then
+		if istPaladin or istJaeger or #extras > 0 then
 			Add(blau .. L["Arcs"] .. "|r")
+			if istJaeger then
+				Add(L["Hunter: outer arc = ammo (fills with your quiver, number = shots left), middle = aspect (red when none), inner = pet (fills with its health, colour = happiness)."])
+			end
 			if istPaladin then
 				Add(L["Paladin: outer arc = seal, middle = aura (blue on, red missing), inner = blessing."])
 			end
@@ -3179,6 +3957,8 @@ do
 					Add(L["Battle Shout: the arc counts down while it runs and turns red when it is missing."])
 				elseif e.spell and e.key == "elune" then
 					Add(L["Elune's Light: the arc counts down while it runs, then a grey arc counts up the cooldown."])
+				elseif e.spell then
+					Add(L["%s: the arc counts down while it runs, then a grey arc counts up the cooldown."]:format(L[e.label]))
 				end
 			end
 			Add(" ")
@@ -3186,7 +3966,11 @@ do
 		Add(blau .. L["Icons"] .. "|r")
 		Add(L["Green border: active or ready. Red border: missing or on cooldown."])
 		Add(L["The number at the bottom is the time left in minutes."])
-		Add(L["In combat the icons turn grey but stay clickable."])
+		Add(L["Bandage and healing potion are always shown: grey with a red border when you have none."])
+		Add(L["The weapon icon shows your weapon skill: yellow while it rises, green when it is full."])
+		Add(L["From other players only Fortitude, Arcane Intellect and Divine Spirit count for the stat buffs: a scroll does not stack with them. Buffs like Mark of the Wild or Blessing of Kings do not count, because a scroll still adds on top."])
+		Add(L["In combat the icons turn grey but stay clickable, unless \"Show in combat\" is off."])
+		Add(L["Shift + drag moves a single icon. \"Reset icons\" in the settings puts them back."])
 		Add(" ")
 		Add(blau .. L["Clicks"] .. "|r")
 		Add(L["Food and stat buffs: uses the item you used last, or the best one in your bags."])
@@ -3195,13 +3979,30 @@ do
 		Add(L["Hearthstone: uses it."])
 		Add(L["Bandage: puts it on you."])
 		Add(L["Healing potion: drinks it."])
+		if Vorrat.mitMana then Add(L["Mana potion: drinks it (same cooldown as healing potions)."]) end
 		local zauber = {}
 		if istPaladin then zauber = { L["Seal"], L["Aura"], L["Blessing"] } end
+		if istJaeger then
+			Add(L["Ammo: at a vendor buys the best ammo for your quiver."])
+			Add(L["Pet: calls, revives or heals your pet."])
+			zauber[#zauber + 1] = L["Aspect"]
+		end
 		for _, n in ipairs(extras) do zauber[#zauber + 1] = n end
 		if #zauber > 0 then
 			Add(table.concat(zauber, ", ") .. ": " .. L["casts the one you used last."])
 		end
 		Add(L["In combat a click uses what was set before the fight."])
+		Add(" ")
+		Add(blau .. L["Settings"] .. "|r")
+		Add(L["Show in combat: off hides arcs, icons and the blue dot while you fight."])
+		Add(L["Show in dungeons: off hides them in dungeons and raids."])
+		Add(L["Warnings in the middle of the screen still come in both cases."])
+		Add(L["Shopping list: opens by itself at mailbox and auction house, and at a vendor when you can sell something. Each can be switched off."])
+		Add(L["Hover over any switch in the settings for a short explanation."])
+		Add(" ")
+		Add(blau .. L["Blue dot at 5 o'clock"] .. "|r")
+		Add(L["Left-click: hide the arcs (not in combat)"])
+		Add(L["Right-click: settings"])
 		Add(" ")
 		Add(blau .. L["Commands"] .. "|r")
 		Add(L["/sqa   this window"])

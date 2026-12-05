@@ -17,6 +17,8 @@ ns.SCROLL_STATS = {
     { key = "armor",     label = "Armor",      words = { "armor", "rüstung" } },
     { key = "intellect", label = "Intellect",  words = { "intellect", "intelligenz" },
       coveredBy = { 1459, 23028 } },  -- Arcane Intellect, Arcane Brilliance
+    { key = "spirit",    label = "Spirit",     words = { "spirit", "willenskraft" },
+      coveredBy = { 14752, 27681 } }, -- Divine Spirit, Prayer of Spirit
 }
 
 -- Well Fed buff spell; its name is read from the game in the client language.
