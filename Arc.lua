@@ -492,7 +492,7 @@ end
 -- all icons that can be moved by hand (db[key .. "X"], db[key .. "Y"])
 local SYMBOL_KEYS = { "icon", "segen", "siegel", "stein", "essen", "set", "werte", "heim",
 	"verband", "trank", "mana", "elune", "schlachtruf", "munition", "aspekt", "tier",
-	"blutrausch", "berserker", "eureka" }
+	"blutrausch", "berserker", "eureka", "leyline", "mdw", "dornen", "wind" }
 local function SymboleZurueck()
 	for _, k in ipairs(SYMBOL_KEYS) do db[k .. "X"], db[k .. "Y"] = nil, nil end
 end
@@ -1497,12 +1497,73 @@ do
 		elseif irgendeiner then
 			GameTooltip:AddLine("Manatrank", 1, 1, 1)
 			GameTooltip:AddLine("Für deine Manatränke ist deine Stufe noch zu niedrig.", 1, 0.3, 0.3, true)
+		else
+			GameTooltip:AddLine("Manatrank", 1, 1, 1)
+			GameTooltip:AddLine("Kein Manatrank in der Tasche.", 1, 0.3, 0.3)
 		end
 		local rest = TrankSperre(id or irgendeiner)
 		if rest > 0 then
 			GameTooltip:AddLine("Abklingzeit: noch " .. RestText(rest), 1, 0.3, 0.3)
 		elseif id then
 			GameTooltip:AddLine("Bereit (gleiche Abklingzeit wie Heiltränke)", 0.4, 0.85, 0.4)
+		end
+	end)
+
+	-- Windstone (Skyborne, 5 Dec 2026): quadrant 4, slot 4. Restores health and mana,
+	-- only usable in Skywall (Zephras Isle), own 2 minute cooldown. Found by item name.
+	local BILD_WIND = "Interface\\Icons\\INV_Misc_Gem_Diamond_02"
+	local windIDs = {} -- itemID -> true / false (is it a windstone?)
+	local function IstWindstein(id)
+		if windIDs[id] ~= nil then return windIDs[id] end
+		local fn = (C_Item and C_Item.GetItemNameByID) or (C_Item and C_Item.GetItemInfo) or GetItemInfo
+		if not fn then return false end
+		local ok, name = pcall(fn, id)
+		if not ok or type(name) ~= "string" or Geheim(name) then return false end -- not loaded yet: ask again later
+		local l = name:lower()
+		local ja = l == "windstein" or l == "windstone" or l == "windsteine" or l == "windstones"
+		windIDs[id] = ja
+		return ja
+	end
+	local function Windstein()
+		for id in pairs(TaschenIDs()) do
+			if IstWindstein(id) then return id end
+		end
+	end
+	local istSkyborne = false
+	do
+		local name, datei = UnitRace("player")
+		for _, t in ipairs({ name, datei }) do
+			if type(t) == "string" and not Geheim(t) and t:lower():find("sky", 1, true) then istSkyborne = true end
+		end
+	end
+	local function WindSperre(id)
+		local fn = (C_Container and C_Container.GetItemCooldown) or (C_Item and C_Item.GetItemCooldown) or GetItemCooldown
+		if not (id and fn) then return 0 end
+		local ok, start, dauer = pcall(fn, id)
+		if ok and not Geheim(start) and not Geheim(dauer) and start and dauer and dauer > 1.5 and start > 0 then
+			return math.max(0, start + dauer - GetTime())
+		end
+		return 0
+	end
+
+	local wind = Symbol("SquaredAwayArcWindSymbol", "windX", "windY", function()
+		GameTooltip:ClearLines()
+		local id = Windstein()
+		if id then
+			pcall(GameTooltip.SetItemByID, GameTooltip, id)
+			GameTooltip:AddLine("Du hast " .. (GetItemCountFn(id) or 0) .. " dabei.", 0.4, 0.85, 0.4)
+			if not Benutzbar(id) then
+				GameTooltip:AddLine("Nur in Skywall benutzbar.", 1, 0.3, 0.3)
+			end
+		else
+			GameTooltip:AddLine("Windstein", 1, 1, 1)
+			GameTooltip:AddLine("Kein Windstein in der Tasche.", 1, 0.3, 0.3)
+		end
+		local rest = WindSperre(id)
+		if rest > 0 then
+			GameTooltip:AddLine("Abklingzeit: noch " .. RestText(rest), 1, 0.3, 0.3)
+		elseif id and Benutzbar(id) then
+			GameTooltip:AddLine("Bereit", 0.4, 0.85, 0.4)
 		end
 	end)
 
@@ -1544,6 +1605,7 @@ do
 		SymbolPlatz(verband, "verband", 4, 1, r)
 		SymbolPlatz(trank, "trank", 4, 2, r)
 		SymbolPlatz(manaK, "mana", 4, 3, r)
+		SymbolPlatz(wind, "wind", 4, 4, r)
 	end
 
 	local function Minuten(knopf, rest)
@@ -1571,6 +1633,12 @@ do
 	Vorrat.trank = trank
 	Vorrat.mana = manaK
 	Vorrat.mitMana = mitMana
+	Vorrat.wind = wind
+	Vorrat.mitWind = istSkyborne
+	function Vorrat.WindZiel()
+		local id = Windstein()
+		if id and (GetItemCountFn(id) or 0) > 0 then return id end
+	end
 	function Vorrat.ManaZiel()
 		local id = BesterManatrank()
 		if id and (GetItemCountFn(id) or 0) > 0 then return id end
@@ -1734,11 +1802,20 @@ do
 			trank.text:SetText("")
 		end
 
-		-- Manatrank (nur Klassen mit Mana, nur wenn einer in der Tasche ist);
-		-- teilt sich die Abklingzeit mit dem Heiltrank
+		-- Manatrank (nur Klassen mit Mana); seit 5 Dez 2026 immer da wie der Heiltrank,
+		-- ohne Trank grau mit rotem Rand. Teilt sich die Abklingzeit mit dem Heiltrank
 		local mid, mirgend = nil, nil
 		if mitMana then mid, mirgend = BesterManatrank() end
-		if mid or mirgend then
+		if not mitMana then
+			manaK:Hide()
+		elseif not (mid or mirgend) then
+			manaK:Show()
+			manaK.bild:SetTexture(BILD_MANA)
+			manaK.bild:SetDesaturated(true)
+			manaK:SetAlpha(0.7)
+			RandFarbe(manaK, false)
+			manaK.text:SetText("")
+		else
 			manaK:Show()
 			local zeigen = mid or mirgend
 			manaK.bild:SetTexture((GetItemIconFn and GetItemIconFn(zeigen)) or BILD_MANA)
@@ -1754,8 +1831,30 @@ do
 				manaK.text:SetText(tostring(GetItemCountFn(zeigen) or 0))
 				manaK.text:SetTextColor(1, 1, 1)
 			end
+		end
+
+		-- Windstein (Skyborne, oder wer einen dabei hat): Anzahl, eigene Abklingzeit;
+		-- grau außerhalb von Skywall oder ohne Stein
+		local wid = Windstein()
+		if not (istSkyborne or wid) then
+			wind:Hide()
 		else
-			manaK:Hide()
+			wind:Show()
+			wind.bild:SetTexture((wid and GetItemIconFn and GetItemIconFn(wid)) or BILD_WIND)
+			local rest = WindSperre(wid)
+			local bereit = wid ~= nil and rest <= 0 and Benutzbar(wid)
+			wind.bild:SetDesaturated(not bereit)
+			wind:SetAlpha(bereit and 1 or 0.7)
+			RandFarbe(wind, bereit)
+			if rest > 0 then
+				wind.text:SetText(rest >= 60 and tostring(math.ceil(rest / 60)) or (math.ceil(rest) .. "s"))
+				wind.text:SetTextColor(0.89, 0.29, 0.29)
+			elseif wid then
+				wind.text:SetText(tostring(GetItemCountFn(wid) or 0))
+				wind.text:SetTextColor(1, 1, 1)
+			else
+				wind.text:SetText("")
+			end
 		end
 
 		-- Werte-Buffs
@@ -1816,6 +1915,38 @@ do
 			ersatzDauer = 8, farbe = { 0.3, 0.85, 0.8 }, abklingzeit = true, warnen = false, randWennBereit = true,
 			winkel = -35, platz = "aura", bild = "Interface\\Icons\\INV_Misc_Gear_01",
 		},
+		-- Skyborne (Alliance, 5 Dec 2026): Read Ley Line, 2 s cast, 2 min cooldown, out of combat.
+		-- Buff "Energized": 15 s, near a ley line much longer. German spell name not known yet:
+		-- if none of the names fits, the spellbook is searched for "ley" + "lin".
+		{
+			key = "leyline", label = "Read Ley Line",
+			namen = { "read ley line", "read leyline", "ley-linie lesen", "leylinie lesen", "ley linie lesen",
+				"kraftlinie lesen" },
+			buffNamen = { "energized", "energiegeladen", "energetisiert", "eingestimmt", "attuned" },
+			suchen = { "ley", "lin" },
+			dauerWechselt = true,
+			ersatzDauer = 15, farbe = { 0.7, 0.45, 1 }, abklingzeit = true, warnen = false, randWennBereit = true,
+			winkel = -35, platz = "aura", bild = "Interface\\Icons\\Spell_Arcane_Arcane04",
+		},
+		-- Druid (5 Dec 2026): Mark of the Wild, second arc inside Read Ley Line.
+		-- Like the paladin blessing: arc with the time left, flashing with a warning in the
+		-- middle when it is missing, also out of combat (after death or login).
+		-- Gift of the Wild from you or another druid counts too.
+		{
+			key = "mdw", label = "Mark of the Wild", namen = { "mal der wildnis", "mark of the wild" },
+			buffNamen = { "gabe der wildnis", "gift of the wild" },
+			ersatzDauer = 1800, farbe = { 0.85, 0.45, 0.95 }, abklingzeit = false, warnen = true, warnenImmer = true,
+			warnText = "Kein Mal der Wildnis!",
+			winkel = 0, platz = "segen", bild = "Interface\\Icons\\Spell_Nature_Regeneration",
+		},
+		-- Druid (5 Dec 2026): Thorns, third arc inside Mark of the Wild.
+		-- Like Battle Shout: arc with the time left, flashing with a warning only in combat.
+		{
+			key = "dornen", label = "Thorns", namen = { "dornen", "thorns" },
+			ersatzDauer = 600, farbe = { 0.47, 0.52, 0.24 }, abklingzeit = false, warnen = true,
+			warnText = "Keine Dornen!",
+			winkel = 0, platz = "segen", bild = "Interface\\Icons\\Spell_Nature_Thorns",
+		},
 	}
 
 	local function PasstName(e, name)
@@ -1823,6 +1954,32 @@ do
 		local l = name:lower()
 		for _, n in ipairs(e.namen) do if l == n then return true end end
 		return false
+	end
+
+	-- Search the spellbook for a spell whose name contains all parts (e.g. "ley", "lin")
+	local function AusZauberbuch(teile)
+		local SB = C_SpellBook
+		if not (SB and SB.GetNumSpellBookSkillLines and SB.GetSpellBookSkillLineInfo and SB.GetSpellBookItemInfo) then return end
+		local bank = (Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player) or 0
+		local ok, anzahl = pcall(SB.GetNumSpellBookSkillLines)
+		if not ok or type(anzahl) ~= "number" then return end
+		for i = 1, anzahl do
+			local ok2, zeile = pcall(SB.GetSpellBookSkillLineInfo, i)
+			if ok2 and type(zeile) == "table" and zeile.itemIndexOffset and zeile.numSpellBookItems then
+				for j = zeile.itemIndexOffset + 1, zeile.itemIndexOffset + zeile.numSpellBookItems do
+					local ok3, info = pcall(SB.GetSpellBookItemInfo, j, bank)
+					if ok3 and type(info) == "table" and info.spellID and type(info.name) == "string"
+						and not Geheim(info.name) and not Geheim(info.spellID) then
+						local l = info.name:lower()
+						local alle = true
+						for _, t in ipairs(teile) do
+							if not l:find(t, 1, true) then alle = false break end
+						end
+						if alle then return info.spellID, l end
+					end
+				end
+			end
+		end
 	end
 
 	-- Zauber-ID über den Namen suchen; bekannt, wenn sie im Zauberbuch steht
@@ -1842,6 +1999,16 @@ do
 			if id then
 				local bekannt = (IsPlayerSpell and IsPlayerSpell(id)) or (IsSpellKnown and IsSpellKnown(id))
 				if bekannt then return id end
+			end
+		end
+		if e.suchen then
+			local id, name = AusZauberbuch(e.suchen)
+			if id then
+				-- remember the client's name, so casts and the click find it
+				local neu = true
+				for _, n in ipairs(e.namen) do if n == name then neu = false end end
+				if neu then tinsert(e.namen, name) end
+				return id
 			end
 		end
 	end
@@ -1929,7 +2096,7 @@ do
 		local linksNr = {}
 		local n = (istJaeger or istPaladin) and 3 or 0
 		-- after the class icons: Battle Shout, then the race ability
-		for _, key in ipairs({ "schlachtruf", "elune", "blutrausch", "berserker", "eureka" }) do
+		for _, key in ipairs({ "schlachtruf", "mdw", "dornen", "elune", "blutrausch", "berserker", "eureka", "leyline" }) do
 			for _, e in ipairs(LISTE) do
 				if e.key == key and e.spell then n = n + 1; linksNr[key] = n end
 			end
@@ -1951,6 +2118,10 @@ do
 	-- Passt ein Buff zur Fähigkeit? Über Namen, Zauber-ID, gemerkte Buff-ID oder Bild
 	local function PasstBuff(e, a)
 		if PasstName(e, a.name) then return true end
+		if e.buffNamen and type(a.name) == "string" and not Geheim(a.name) then
+			local l = a.name:lower()
+			for _, n in ipairs(e.buffNamen) do if l == n then return true end end
+		end
 		if a.spell and (a.spell == e.spell or (db.extraBuff and a.spell == db.extraBuff[e.key])) then return true end
 		return false
 	end
@@ -1978,6 +2149,8 @@ do
 				end
 				if gefunden and gefunden.ende and gefunden.ende > 0 then
 					e.ende = gefunden.ende
+					-- this run's real length (Read Ley Line: 15 s or much longer at a ley line)
+					e.laufDauer = (gefunden.dauer and gefunden.dauer > 0) and gefunden.dauer or nil
 					if gefunden.dauer and gefunden.dauer > 0 then
 						db.extraDauer = db.extraDauer or {}
 						db.extraDauer[e.key] = gefunden.dauer
@@ -1995,7 +2168,9 @@ do
 	function Extra.Zauber(spellID, name)
 		for _, e in ipairs(LISTE) do
 			if e.spell and (spellID == e.spell or PasstName(e, name)) then
-				local dauer = (db.extraDauer and db.extraDauer[e.key]) or e.ersatzDauer
+				-- length changes per cast (Read Ley Line): start with the short one, the buff check corrects it
+				local dauer = (not e.dauerWechselt and db.extraDauer and db.extraDauer[e.key]) or e.ersatzDauer
+				e.laufDauer = nil
 				e.ende = GetTime() + dauer
 				e.gewirktUm = GetTime()
 				-- gleich danach die echte Dauer aus dem Buff holen
@@ -2119,11 +2294,11 @@ do
 			else
 				if e.abklingzeit then Abklingzeit(e) end
 				local rest = (e.ende and e.ende > jetzt) and (e.ende - jetzt) or 0
-				if rest == 0 then e.ende = nil end
+				if rest == 0 then e.ende = nil; e.laufDauer = nil end
 				local cdRest = (e.cdEnde and e.cdEnde > jetzt) and (e.cdEnde - jetzt) or 0
 				-- fehlt: Buff-Fähigkeit (z. B. Schlachtruf) ist nicht aktiv
 				local fehltRuhig = e.warnen and rest == 0
-				local fehlt = fehltRuhig and kampf -- im Kampf blinken und warnen
+				local fehlt = fehltRuhig and (kampf or (e.warnenImmer and Fehlt(false, true))) -- blinken und warnen (nicht tot, nicht im Flug)
 				-- bereit: nicht aktiv und keine Abklingzeit (z. B. Elunes Licht wieder frei)
 				local bereitRand = e.randWennBereit and rest == 0 and cdRest == 0
 				local zeigen = db.ziehen or rest > 0 or cdRest > 0 or kampf or fehltRuhig or bereitRand
@@ -2132,7 +2307,8 @@ do
 					for _, t in ipairs(e.bogen) do t:Hide() end
 					e.knopf:Hide()
 				else
-					local dauer = (db.extraDauer and db.extraDauer[e.key]) or e.ersatzDauer
+					local dauer = e.laufDauer or (db.extraDauer and db.extraDauer[e.key]) or e.ersatzDauer
+					if rest > dauer then dauer = rest end
 					local n
 					if rest > 0 then n = math.ceil(PUNKTE * rest / dauer)
 					elseif cdRest > 0 then n = math.ceil(PUNKTE * (1 - cdRest / (e.cdDauer or cdRest))) end
@@ -3172,6 +3348,11 @@ do
 		local id = Vorrat.ManaZiel()
 		if id then return id, nil, " trinken (" .. (GetItemCountFn(id) or 0) .. " dabei)" end
 	end, "item", "player")
+	-- Windstein: benutzen
+	KlickKnopf(Vorrat.wind, function()
+		local id = Vorrat.WindZiel()
+		if id then return id, nil, " benutzen (" .. (GetItemCountFn(id) or 0) .. " dabei)" end
+	end, "item", "player")
 	-- Verband: auf dich selbst
 	KlickKnopf(Vorrat.verband, function()
 		local id = Vorrat.VerbandZiel()
@@ -3397,6 +3578,7 @@ do
 	-- right column: auras, blessings, shouts and the like
 	local SYMBOLE = {
 		-- q = quadrant, nr = slot on the arc
+		{ key = "wind", q = 4, nr = 4, label = L["Windstone"], nurWind = true, frame = function() return Vorrat.wind end },
 		{ key = "mana", q = 4, nr = 3, label = L["Mana potion"], nurMana = true, frame = function() return Vorrat.mana end },
 		{ key = "trank", q = 4, nr = 2, label = L["Healing potion"], frame = function() return Vorrat.trank end },
 		{ key = "verband", q = 4, nr = 1, label = L["Bandage"], frame = function() return Vorrat.verband end },
@@ -3418,7 +3600,7 @@ do
 	end
 	for _, e in ipairs(Extra.Eintraege) do
 		-- after the class icons in quadrant 1: Battle Shout, then Elune's Light
-		tinsert(SYMBOLE, { key = e.key, extra = e, q = 1, nr = e.key == "schlachtruf" and 10 or 11, label = L[e.label],
+		tinsert(SYMBOLE, { key = e.key, extra = e, q = 1, nr = (e.key == "schlachtruf" or e.key == "mdw" or e.key == "dornen") and 10 or 11, label = L[e.label],
 			frame = function() return e.knopf end })
 	end
 
@@ -3703,7 +3885,8 @@ do
 		-- quadrant slot 1 is at the bottom, as on the arc (hunter: ammo bottom left).
 		local quad = { {}, {}, {}, {} }
 		for _, sy in ipairs(SYMBOLE) do
-			if (not sy.extra or sy.extra.spell) and not (sy.nurMana and not Vorrat.mitMana) then
+			if (not sy.extra or sy.extra.spell) and not (sy.nurMana and not Vorrat.mitMana)
+				and not (sy.nurWind and not Vorrat.mitWind) then
 				tinsert(quad[sy.q], sy)
 			end
 		end
@@ -3715,7 +3898,8 @@ do
 		local LUECKE = (oben > 0 and unten > 0) and 12 or 0
 		-- what each icon does, shown in the switch tooltip
 		local SYMBOL_TIPP = {
-			mana = L["Mana potion: shown only when you carry one. A click drinks it."],
+			mana = L["Mana potion: always shown for classes with mana, grey without one. A click drinks it."],
+			wind = L["Windstone (Skyborne): restores health and mana, only in Skywall. A click uses it."],
 			trank = L["Healing potion: always shown, grey with a red border when you have none. A click drinks it."],
 			verband = L["Bandage: always shown, grey with a red border when you have none. A click puts it on you."],
 			heim = L["Hearthstone with its cooldown. A click uses it."],
@@ -3731,6 +3915,9 @@ do
 			tier = L["Your pet. A click calls, revives or heals it."],
 			schlachtruf = L["Battle Shout with the time left. A click casts it."],
 			elune = L["Elune's Light: arc while it runs, then the cooldown. A click casts it."],
+			dornen = L["Thorns with the time left. Flashes in combat when it is missing. A click casts it on you."],
+			mdw = L["Mark of the Wild with the time left. Flashes when it is missing. A click casts it on you."],
+			leyline = L["Read Ley Line: arc while the regeneration runs, then the cooldown. A click casts it (not in combat)."],
 		}
 		local function Bauen(sy, spalte, zeile, versatz)
 			local tipp = SYMBOL_TIPP[sy.key] or (sy.extra and L["Race ability with its cooldown. A click uses it."]) or nil
@@ -3980,6 +4167,7 @@ do
 		Add(L["Bandage: puts it on you."])
 		Add(L["Healing potion: drinks it."])
 		if Vorrat.mitMana then Add(L["Mana potion: drinks it (same cooldown as healing potions)."]) end
+		if Vorrat.mitWind then Add(L["Windstone: uses it (only in Skywall)."]) end
 		local zauber = {}
 		if istPaladin then zauber = { L["Seal"], L["Aura"], L["Blessing"] } end
 		if istJaeger then

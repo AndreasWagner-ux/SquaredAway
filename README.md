@@ -13,7 +13,9 @@ Squared Away draws arcs around your character, from 7 to 5 o'clock, open at the 
 | Hunter | Ammo (quiver fill, shots left), aspect, pet (health and happiness) |
 | Paladin | Seal (time left), aura, blessing |
 | Warrior | Battle Shout |
+| Druid | Mark of the Wild (time left), Thorns (time left) |
 | Night elf | Elune's Light while it runs |
+| Skyborne | Read Leyline: the regeneration while it runs, then the cooldown |
 
 Arc colours for the hunter: Hawk, Beast and Wild aspects blue, Monkey green, Cheetah and Pack yellow, red and flashing when no aspect is active. The pet arc turns red when your pet is missing or dead; in combat a warning appears in the middle of the screen.
 
@@ -23,9 +25,9 @@ The icons sit on fixed places around the arcs, the same for every class. Slot 1 
 
 | Where | Icons |
 |---|---|
-| Lower left (from 7 o'clock up) | Class icons in arc order (hunter: ammo, aspect, pet; paladin: seal, aura, blessing; warrior: Battle Shout), then your race ability (Elune's Light, Blood Fury, Berserking, Eureka!) |
+| Lower left (from 7 o'clock up) | Class icons in arc order (hunter: ammo, aspect, pet; paladin: seal, aura, blessing; warrior: Battle Shout; druid: Mark of the Wild, Thorns), then your race ability (Elune's Light, Blood Fury, Berserking, Eureka!, Read Leyline) |
 | Upper left (from 9 o'clock up) | Weapon, food, armor kits, stat buffs, hearthstone |
-| Lower right (from 5 o'clock up) | Bandage, healing potion, mana potion (classes with mana, only when you carry one) |
+| Lower right (from 5 o'clock up) | Bandage, healing potion, mana potion (classes with mana), windstone (Skyborne) |
 
 All icons line up on an invisible ring just outside the arcs, so the gaps are even.
 
@@ -34,6 +36,8 @@ All icons line up on an invisible ring just outside the arcs, so the gaps are ev
 - **Hunter:** click the ammo icon at a vendor to buy the best ammo for your weapon and level (whole stacks, never more than your gold allows; weaker ammo only after a confirmation). The aspect icon casts your last aspect. The pet icon calls, revives or heals your pet, whatever is needed.
 - **Weapon:** shows your sharpening stone or weightstone with minutes left, and your weapon skill (yellow while it rises, green when it is at the maximum).
 - **Bandage and healing potion:** always shown. Grey with a red border when you have none. After use a red number counts down "Recently Bandaged" or the potion cooldown, also in combat.
+- **Mana potion:** always shown for classes with mana, like the healing potion (grey with a red border without one).
+- **Windstone (Skyborne):** restores health and mana, usable only in Skywall. Shows how many you carry and its own cooldown; grey outside Skywall.
 - **Stat weights per class:** food, scrolls and elixirs are ranked by what your class needs. The stat buff icon checks four stats per class. Buffs from other players count too (Fortitude, Divine Spirit, Arcane Intellect).
 - **In combat:** icons turn grey but stay clickable, and timers keep counting.
 - **Move a single icon:** shift + drag. `/sqa bogen symbol` puts all icons back.
@@ -41,6 +45,7 @@ All icons line up on an invisible ring just outside the arcs, so the gaps are ev
 ## Reminders in the middle of the screen
 
 - **Paladin:** arcs flash and a message appears when aura or blessing is missing (after death or login).
+- **Druid:** the same for Mark of the Wild (Gift of the Wild from you or another druid counts too). Thorns only warns in combat.
 - **Hunter aspect reminder:** a flashing "No aspect active!" while no aspect is active, in and out of combat. It stays away while you are dead or on a flight path.
 - **Hunter pet passive reminder:** in a dungeon or raid, a flashing "Set your pet to Passive!" while your pet is not on Passive, out of combat only.
 
