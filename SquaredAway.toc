@@ -3,7 +3,7 @@
 ## Notes: Arcs and icons around your character for every class: food, armor kits, stat buffs, weapon, class and race abilities, bandages and potions.
 ## Notes-deDE: Bögen und Icons um deinen Charakter für jede Klasse: Essen, Rüstungssets, Werte-Buffs, Waffe, Klassen- und Volksfähigkeiten, Verbände und Tränke.
 ## Author: Andreaswagner-ux
-## Version: 0.4.3
+## Version: 0.4.4
 ## SavedVariables: SquaredAwayDB
 ## SavedVariablesPerCharacter: SquaredAwayCharDB
 ## OptionalDeps: SkyborneLeyLineConvergenceMarker
