@@ -374,6 +374,16 @@ local function SymbolPlatz(k, key, q, nr, r)
 	end
 end
 
+-- "siegel", "aura", "urteil" oder nil
+local function Art(name)
+	if type(name) ~= "string" or Geheim(name) then return nil end
+	local l = name:lower()
+	if l:find("siegel", 1, true) or l:find("seal", 1, true) then return "siegel" end
+	if l:find("richturteil", 1, true) or l:find("judgement", 1, true) then return "urteil" end
+	if l:find("segen", 1, true) or l:find("blessing", 1, true) then return "segen" end
+	if l:find("aura", 1, true) then return "aura" end
+end
+
 ---------------------------------------------------------------------------
 -- For the other Arc files: one table with every shared tool
 ---------------------------------------------------------------------------
@@ -418,7 +428,12 @@ Arc.Platz = Platz
 Arc.SYMBOL_KEYS = SYMBOL_KEYS
 Arc.SymboleZurueck = SymboleZurueck
 Arc.SymbolPlatz = SymbolPlatz
+Arc.Art = Art
 -- state that changes after loading
-function Arc.SetzeDB(neu) db = neu end
-function Arc.SetzeLayout(fn) Layout = fn end
+-- every Arc file registers once and gets db and Layout whenever they change
+local hoerer = {}
+local function Weitergeben() for _, fn in ipairs(hoerer) do fn(db, Layout) end end
+function Arc.Teilen(fn) hoerer[#hoerer + 1] = fn; fn(db, Layout) end
+function Arc.SetzeDB(neu) db = neu; Weitergeben() end
+function Arc.SetzeLayout(fn) Layout = fn; Weitergeben() end
 function Arc.BuffsGeprueft(ja) buffsGeprueft = ja end
