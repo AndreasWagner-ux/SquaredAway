@@ -404,6 +404,7 @@ local function Symbol(globalName, keyX, keyY, tooltip)
 	streifen:SetPoint("BOTTOMRIGHT", k, "BOTTOMRIGHT", 0, 0)
 	streifen:SetHeight(14)
 	streifen:Hide()
+	k.streifen = streifen -- the liquid (Liquid.lua) hides it while it shows
 	k.text = k:CreateFontString(nil, "OVERLAY", nil, 2)
 	k.text:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
 	k.text:SetPoint("CENTER", streifen, "CENTER", 0, 0)
@@ -411,7 +412,7 @@ local function Symbol(globalName, keyX, keyY, tooltip)
 	local setText = k.text.SetText
 	k.text.SetText = function(self, t)
 		setText(self, t)
-		if t and t ~= "" then streifen:Show() else streifen:Hide() end
+		if t and t ~= "" and not self.ohneStreifen then streifen:Show() else streifen:Hide() end
 	end
 	k:RegisterForDrag("LeftButton")
 	k:SetMovable(true)
@@ -460,6 +461,37 @@ local function RandFarbe(k, gut)
 	end
 	local c = gut and RAND_GRUEN or RAND_ROT
 	for _, t in ipairs(k.duennRand) do t:SetVertexColor(c[1], c[2], c[3], 1) end
+end
+
+-- Liquid in an icon while its cooldown runs (Liquid.lua, 10 Dec 2026): healing potion,
+-- mana potion, bandage. rest = seconds left, dauer = the whole cooldown. Without a
+-- cooldown (or switched off) the liquid goes away; fertig = the cooldown just ended,
+-- then it glints once. Built the first time it is needed; nil if the client can't.
+-- art "wind": wind over the windstone instead of liquid (the same switch).
+-- leeren (10 Dec 2026, quadrant 1 buffs): the other way round, the icon drains at the
+-- end of a buff: in the last minute, at most the last third (a 30 s seal: 10 s).
+local function Fluessig(k, art, rest, dauer, fertig, leeren)
+	if k.fl == nil then
+		local F = ns.Fluessig
+		if art == "wind" then
+			k.fl = (F and F.WindAnbringen and F.WindAnbringen(k)) or false
+		else
+			k.fl = (F and F.Anbringen(k, art)) or false
+		end
+	end
+	if not k.fl then return end
+	if leeren then
+		local fenster = math.min(60, (dauer or 60) / 3)
+		if rest and rest > 0 and rest <= fenster and not (db and db.fluessigAus) then
+			k.fl:Zeigen(rest / fenster)
+		else
+			k.fl:Aus(false)
+		end
+	elseif rest and rest > 0 and not (db and db.fluessigAus) then
+		k.fl:Zeigen(1 - rest / math.max(dauer, rest))
+	else
+		k.fl:Aus(fertig)
+	end
 end
 
 local function ZauberTooltip(spell, name, ersatz)
@@ -525,7 +557,7 @@ end
 local SYMBOL_KEYS = { "icon", "segen", "siegel", "stein", "essen", "set", "werte", "heim",
 	"verband", "trank", "mana", "elune", "schlachtruf", "munition", "aspekt", "tier",
 	"blutrausch", "berserker", "eureka", "leyline", "mdw", "dornen", "wind", "reichweite", "heilber", "verjuengung",
-	"hlicht", "lblitz", "pheil", "erneuerung", "welle", "kwelle" }
+	"hlicht", "lblitz", "pheil", "erneuerung", "welle", "kwelle", "ruestung", "intelligenz", "wasser" }
 local function SymboleZurueck()
 	for _, k in ipairs(SYMBOL_KEYS) do db[k .. "X"], db[k .. "Y"] = nil, nil end
 end
@@ -1273,6 +1305,61 @@ do
 		[14529] = 1360, -- Runenstoffverband
 		[14530] = 2000, -- Schwerer Runenstoffverband
 	}
+	-- First Aid needed to USE a bandage (Classic values, also in Forever; to make it
+	-- you need about twice as much)
+	local VERBAND_SKILL = {
+		[1251] = 1, [2581] = 20, [3530] = 50, [3531] = 75, [6450] = 100,
+		[6451] = 125, [8544] = 150, [8545] = 175, [14529] = 200, [14530] = 225,
+	}
+	-- Your First Aid skill (Andreas, 10 Dec 2026: bandages need the profession; WoW
+	-- only says "cannot use this item"). Read like Fieldkit does: the Classic skill
+	-- list, else GetProfessions, else the First Aid spells. Returns the skill (0 when
+	-- learned but not readable), false = not learned, nil = this client cannot tell
+	-- (then the bandage stays as before: never hidden by a reading problem).
+	local eh = { zeit = -100 } -- cache: eh.wert, eh.zeit
+	function eh.Lesen()
+		local EH_NAMEN = { ["first aid"] = true, ["erste hilfe"] = true }
+		if GetNumSkillLines and GetSkillLineInfo then
+			local n = GetNumSkillLines() or 0
+			if n > 0 then
+				for i = 1, n do
+					local name, header, _, rang = GetSkillLineInfo(i)
+					if name and not header and not Geheim(name) and EH_NAMEN[name:lower()] then
+						return tonumber(rang) or 0
+					end
+				end
+				return false
+			end
+		end
+		if GetProfessions and GetProfessionInfo then
+			local ok, a, b, c, d, e, erste = pcall(GetProfessions)
+			if ok then
+				for _, idx in ipairs({ a, b, c, d, e, erste }) do
+					local ok2, name, _, rang = pcall(GetProfessionInfo, idx)
+					if ok2 and name and not Geheim(name) and EH_NAMEN[name:lower()] then return tonumber(rang) or 0 end
+				end
+				return false
+			end
+		end
+		if IsSpellKnown then
+			for _, id in ipairs({ 3273, 3274, 7924, 10846 }) do
+				local ok, kennt = pcall(IsSpellKnown, id)
+				if ok and kennt then return 0 end
+			end
+			return false
+		end
+		return nil
+	end
+	local function ErsteHilfe()
+		if GetTime() - eh.zeit > 3 then
+			eh.wert, eh.zeit = eh.Lesen(), GetTime()
+		end
+		return eh.wert
+	end
+	-- the bandage icon only for characters with First Aid (or when we cannot tell)
+	local function MitErsteHilfe() return ErsteHilfe() ~= false end
+	Vorrat.ErsteHilfe = ErsteHilfe
+	Vorrat.MitErsteHilfe = MitErsteHilfe
 	local KUERZLICH_BANDAGIERT = 11196
 	local BILD_VERBAND = "Interface\\Icons\\INV_Misc_Bandage_15"
 	local verbandHeilung = {} -- unknown bandages: itemID -> heal from the tooltip (false = not a heal)
@@ -1308,6 +1395,78 @@ do
 		local ok, usable = pcall(fn, id)
 		if not ok or Geheim(usable) then return true end
 		return usable and true or false
+	end
+
+	-- Mage: conjured water (Andreas, 10 Dec 2026). Quadrant 2 right after the food.
+	-- Shows how much you carry (red border below 5); left-click drinks the best one,
+	-- right-click conjures new water. Only once Conjure Water is known. In its own block:
+	-- Arc.lua is close to Lua's limit of 200 local variables.
+	do
+		-- best first: Crystal, Sparkling, Mineral, Spring, Purified, Fresh, Conjured Water
+		local WASSER = { 8079, 8078, 8077, 3772, 2136, 2288, 5350 }
+		local ZAUBER = { 10140, 10139, 10138, 6127, 5506, 5505, 5504 }
+		local MINDEST = 5
+		local istWasser = {}
+		for _, id in ipairs(WASSER) do istWasser[id] = true end
+		-- other clients or new waters: conjured + water in the name
+		local function WasserName(id)
+			if istWasser[id] ~= nil then return istWasser[id] end
+			local fn = (C_Item and C_Item.GetItemNameByID) or GetItemInfo
+			local ok, name = pcall(fn, id)
+			if not ok or type(name) ~= "string" or Geheim(name) then return false end
+			local l = name:lower()
+			local ja = (l:find("herbeigezaubert", 1, true) or l:find("conjured", 1, true))
+				and (l:find("wasser", 1, true) or l:find("water", 1, true)) and true or false
+			istWasser[id] = ja
+			return ja
+		end
+		function Vorrat.WasserZauber()
+			for _, id in ipairs(ZAUBER) do
+				if (IsPlayerSpell and IsPlayerSpell(id)) or (IsSpellKnown and IsSpellKnown(id)) then return id end
+			end
+		end
+		function Vorrat.WasserKennt() return Vorrat.WasserZauber() ~= nil end
+		-- best water you can drink, and how many conjured waters you carry in all
+		function Vorrat.WasserZiel()
+			local best, rang, alle = nil, 99, 0
+			for id in pairs(TaschenIDs()) do
+				if WasserName(id) then
+					alle = alle + (GetItemCountFn(id) or 0)
+					local r = 50
+					for i, w in ipairs(WASSER) do if w == id then r = i end end
+					if Benutzbar(id) and r < rang then best, rang = id, r end
+				end
+			end
+			return best, alle
+		end
+		local k = Symbol("SquaredAwayArcWasserSymbol", "wasserX", "wasserY", function()
+			GameTooltip:ClearLines()
+			local id, alle = Vorrat.WasserZiel()
+			if id then
+				pcall(GameTooltip.SetItemByID, GameTooltip, id)
+			else
+				GameTooltip:AddLine("Herbeigezaubertes Wasser", 1, 1, 1)
+			end
+			GameTooltip:AddLine("Du hast " .. alle .. " dabei.", alle >= MINDEST and 0.4 or 1, alle >= MINDEST and 0.85 or 0.3, alle >= MINDEST and 0.4 or 0.3)
+			GameTooltip:AddLine("Linksklick: trinken, Rechtsklick: neues herbeizaubern.", 0.6, 0.6, 0.6)
+		end)
+		k:Hide()
+		Vorrat.wasser = k
+		function Vorrat.WasserZeichnen()
+			if not Vorrat.WasserKennt() then k:Hide(); return end
+			k:Show()
+			local id, alle = Vorrat.WasserZiel()
+			local zauber = Vorrat.WasserZauber()
+			local bild = (id and GetItemIconFn and GetItemIconFn(id))
+				or (C_Spell and C_Spell.GetSpellTexture and zauber and C_Spell.GetSpellTexture(zauber))
+				or "Interface\\Icons\\INV_Drink_06"
+			k.bild:SetTexture(bild)
+			k.bild:SetDesaturated(id == nil)
+			k:SetAlpha(id and 1 or 0.7)
+			RandFarbe(k, alle >= MINDEST)
+			k.text:SetText(tostring(alle))
+			if alle >= MINDEST then k.text:SetTextColor(1, 1, 1) else k.text:SetTextColor(0.89, 0.29, 0.29) end
+		end
 	end
 
 	-- best bandage you can use: id, heal, count; second value: any bandage carried
@@ -1376,6 +1535,18 @@ do
 		elseif irgendeiner then
 			GameTooltip:AddLine("Verband", 1, 1, 1)
 			GameTooltip:AddLine("Deine Erste Hilfe reicht für deine Verbände noch nicht.", 1, 0.3, 0.3, true)
+			-- the lowest skill one of your bandages needs, and yours
+			local braucht
+			for vid in pairs(TaschenIDs()) do
+				local n = VERBAND_SKILL[vid]
+				if n and (not braucht or n < braucht) then braucht = n end
+			end
+			local hat = ErsteHilfe()
+			if braucht and type(hat) == "number" and hat > 0 then
+				GameTooltip:AddLine(T("Needs First Aid %d (you have %d)."):format(braucht, hat), 1, 0.3, 0.3)
+			elseif braucht then
+				GameTooltip:AddLine(T("Needs First Aid %d."):format(braucht), 1, 0.3, 0.3)
+			end
 		else
 			GameTooltip:AddLine("Verband", 1, 1, 1)
 			GameTooltip:AddLine("Kein Verband in der Tasche.", 1, 0.3, 0.3)
@@ -1570,7 +1741,7 @@ do
 	end)
 
 	-- Windstone (Skyborne, 5 Dec 2026): quadrant 4, slot 4. Restores health and mana,
-	-- only usable in Skywall (Zephras Isle), own 2 minute cooldown. Found by item name.
+	-- only usable on Zephras Isle, own 2 minute cooldown. Found by item name.
 	local BILD_WIND = "Interface\\Icons\\INV_Misc_Gem_Diamond_02"
 	local windIDs = {} -- itemID -> true / false (is it a windstone?)
 	local function IstWindstein(id)
@@ -1601,10 +1772,39 @@ do
 		if not (id and fn) then return 0 end
 		local ok, start, dauer = pcall(fn, id)
 		if ok and not Geheim(start) and not Geheim(dauer) and start and dauer and dauer > 1.5 and start > 0 then
-			return math.max(0, start + dauer - GetTime())
+			return math.max(0, start + dauer - GetTime()), dauer
 		end
 		return 0
 	end
+
+	-- On Zephras Isle? Only there the windstone works (Andreas, 10 Dec 2026:
+	-- then the icon is only shown there). Three ways: the zone name has "zephra"; the
+	-- map layer (instance) learned earlier; the stone usable right now (then that map
+	-- layer is learned, for all characters, so it is known without a stone too).
+	local function AufZephyr()
+		for _, fn in ipairs({ GetRealZoneText, GetZoneText }) do
+			if fn then
+				local ok, z = pcall(fn)
+				if ok and type(z) == "string" and not Geheim(z) and z:lower():find("zephra", 1, true) then return true end
+			end
+		end
+		local okI, _, _, _, _, _, _, _, inst = pcall(GetInstanceInfo)
+		if not okI or type(inst) ~= "number" or Geheim(inst) then inst = nil end
+		local gemerkt = SquaredAwayDB and SquaredAwayDB.zephyrInstanz
+		if inst and type(gemerkt) == "table" and gemerkt[inst] then return true end
+		local wid = Windstein()
+		if wid and Benutzbar(wid) then
+			if inst and SquaredAwayDB then
+				SquaredAwayDB.zephyrInstanz = SquaredAwayDB.zephyrInstanz or {}
+				SquaredAwayDB.zephyrInstanz[inst] = true
+			end
+			return true
+		end
+		return false
+	end
+	Vorrat.AufZephyr = AufZephyr
+	-- the windstone icon (Andreas, 10 Dec 2026): only with a stone in the bags, on the isle
+	function Vorrat.WindDa() return (Windstein() and AufZephyr()) and true or false end
 
 	local wind = Symbol("SquaredAwayArcWindSymbol", "windX", "windY", function()
 		GameTooltip:ClearLines()
@@ -1613,7 +1813,7 @@ do
 			pcall(GameTooltip.SetItemByID, GameTooltip, id)
 			GameTooltip:AddLine("Du hast " .. (GetItemCountFn(id) or 0) .. " dabei.", 0.4, 0.85, 0.4)
 			if not Benutzbar(id) then
-				GameTooltip:AddLine("Nur in Skywall benutzbar.", 1, 0.3, 0.3)
+				GameTooltip:AddLine("Nur auf der Zephras-Insel benutzbar.", 1, 0.3, 0.3)
 			end
 		else
 			GameTooltip:AddLine("Windstein", 1, 1, 1)
@@ -1732,22 +1932,28 @@ do
 	-- quadrant 4: bandage, healing potion (fixed slots for every class)
 	function Vorrat.Layout(r)
 		SymbolPlatz(essen, "essen", 2, 2, r)
-		SymbolPlatz(set, "set", 2, 3, r)
-		SymbolPlatz(werteK, "werte", 2, 4, r)
-		SymbolPlatz(heim, "heim", 2, 5, r)
+		-- mage: conjured water right after the food, the others one slot further
+		local w = 0
+		if Vorrat.WasserKennt() and not Aus("wasser") then
+			SymbolPlatz(Vorrat.wasser, "wasser", 2, 3, r)
+			w = 1
+		end
+		SymbolPlatz(set, "set", 2, 3 + w, r)
+		SymbolPlatz(werteK, "werte", 2, 4 + w, r)
+		SymbolPlatz(heim, "heim", 2, 5 + w, r)
 		local nr = 0
 		local function Naechster(k, key)
 			if Aus(key) then return end
 			nr = nr + 1
 			SymbolPlatz(k, key, 4, nr, r)
 		end
-		Naechster(verband, "verband")
+		if MitErsteHilfe() then Naechster(verband, "verband") else verband:Hide() end
 		Naechster(trank, "trank")
 		if mitMana then Naechster(manaK, "mana") end
 		for _, h in ipairs(HEILE) do
 			if HeilID(h) then Naechster(h.knopf, h.key) end
 		end
-		if istSkyborne or Windstein() then Naechster(wind, "wind") end
+		if Vorrat.WindDa() then Naechster(wind, "wind") else wind:Hide() end
 	end
 
 	local function Minuten(knopf, rest)
@@ -1892,31 +2098,52 @@ do
 			heim:Hide()
 		end
 
+		-- Magier: herbeigezaubertes Wasser (Q2 nach dem Essen); Layout, wenn es dazukommt
+		Vorrat.WasserZeichnen()
+		local mitWasser = Vorrat.WasserKennt()
+		if mitWasser ~= Vorrat.wasserLayout and not ImKampf() then
+			Vorrat.wasserLayout = mitWasser
+			if Layout then Layout() end
+		end
+
 		-- Verband: immer da (Andreas, 3 Dez 2026); ohne Verband grau mit rotem Rand.
-		-- Im Kampf nicht grau, wenn bereit, dort braucht man ihn
+		-- Im Kampf nicht grau, wenn bereit, dort braucht man ihn.
+		-- 10 Dez 2026: nur mit dem Beruf Erste Hilfe; sonst weg, und Q4 rückt auf
+		local mitEH = MitErsteHilfe()
+		if mitEH ~= Vorrat.ehLayout and not ImKampf() then
+			Vorrat.ehLayout = mitEH
+			if Layout then Layout() end
+		end
 		local vid, virgend = BesterVerband()
-		verband:Show()
-		if vid or virgend then
-			local zeigen = vid or virgend
-			verband.bild:SetTexture((GetItemIconFn and GetItemIconFn(zeigen)) or BILD_VERBAND)
-			local rest = VerbandSperre()
-			local bereit = vid ~= nil and rest <= 0
-			verband.bild:SetDesaturated(not bereit)
-			verband:SetAlpha(bereit and 1 or 0.7)
-			RandFarbe(verband, bereit)
-			if rest > 0 then
-				verband.text:SetText(math.ceil(rest) .. "s")
-				verband.text:SetTextColor(0.89, 0.29, 0.29)
-			else
-				verband.text:SetText(tostring(GetItemCountFn(zeigen) or 0))
-				verband.text:SetTextColor(1, 1, 1)
-			end
+		if not mitEH then
+			Fluessig(verband, "verband", 0, 60, false)
+			verband:Hide()
 		else
-			verband.bild:SetTexture(BILD_VERBAND)
-			verband.bild:SetDesaturated(true)
-			verband:SetAlpha(0.7)
-			RandFarbe(verband, false)
-			verband.text:SetText("")
+			verband:Show()
+			if vid or virgend then
+				local zeigen = vid or virgend
+				verband.bild:SetTexture((GetItemIconFn and GetItemIconFn(zeigen)) or BILD_VERBAND)
+				local rest = VerbandSperre()
+				local bereit = vid ~= nil and rest <= 0
+				verband.bild:SetDesaturated(not bereit)
+				verband:SetAlpha(bereit and 1 or 0.7)
+				RandFarbe(verband, bereit)
+				if rest > 0 then
+					verband.text:SetText(math.ceil(rest) .. "s")
+					verband.text:SetTextColor(0.89, 0.29, 0.29)
+				else
+					verband.text:SetText(tostring(GetItemCountFn(zeigen) or 0))
+					verband.text:SetTextColor(1, 1, 1)
+				end
+				Fluessig(verband, "verband", rest, 60, true)
+			else
+				Fluessig(verband, "verband", 0, 60, false)
+				verband.bild:SetTexture(BILD_VERBAND)
+				verband.bild:SetDesaturated(true)
+				verband:SetAlpha(0.7)
+				RandFarbe(verband, false)
+				verband.text:SetText("")
+			end
 		end
 
 		-- Heiltrank: immer da (Andreas, 3 Dez 2026); ohne Trank grau mit rotem Rand.
@@ -1938,7 +2165,9 @@ do
 				trank.text:SetText(tostring(GetItemCountFn(zeigen) or 0))
 				trank.text:SetTextColor(1, 1, 1)
 			end
+			Fluessig(trank, "heil", rest, 120, true)
 		else
+			Fluessig(trank, "heil", 0, 120, false)
 			trank.bild:SetTexture(BILD_TRANK)
 			trank.bild:SetDesaturated(true)
 			trank:SetAlpha(0.7)
@@ -1953,6 +2182,7 @@ do
 		if not mitMana then
 			manaK:Hide()
 		elseif not (mid or mirgend) then
+			Fluessig(manaK, "mana", 0, 120, false)
 			manaK:Show()
 			manaK.bild:SetTexture(BILD_MANA)
 			manaK.bild:SetDesaturated(true)
@@ -1975,17 +2205,25 @@ do
 				manaK.text:SetText(tostring(GetItemCountFn(zeigen) or 0))
 				manaK.text:SetTextColor(1, 1, 1)
 			end
+			Fluessig(manaK, "mana", rest, 120, true)
 		end
 
-		-- Windstein (Skyborne, oder wer einen dabei hat): Anzahl, eigene Abklingzeit;
-		-- grau außerhalb von Skywall oder ohne Stein
+		-- Windstein (Skyborne, oder wer einen dabei hat): Anzahl, eigene Abklingzeit.
+		-- 10 Dez 2026: nur auf der Zephras-Insel (nur dort benutzbar), sonst weg und Q4
+		-- rückt auf. Während der Abklingzeit weht Wind über das Icon und legt sich.
 		local wid = Windstein()
-		if not (istSkyborne or wid) then
+		local windDa = (wid and AufZephyr()) and true or false
+		if windDa ~= Vorrat.windLayout and not ImKampf() then
+			Vorrat.windLayout = windDa
+			if Layout then Layout() end
+		end
+		if not windDa then
+			Fluessig(wind, "wind", 0, 1, false)
 			wind:Hide()
 		else
 			wind:Show()
 			wind.bild:SetTexture((wid and GetItemIconFn and GetItemIconFn(wid)) or BILD_WIND)
-			local rest = WindSperre(wid)
+			local rest, dauer = WindSperre(wid)
 			local bereit = wid ~= nil and rest <= 0 and Benutzbar(wid)
 			wind.bild:SetDesaturated(not bereit)
 			wind:SetAlpha(bereit and 1 or 0.7)
@@ -1999,6 +2237,7 @@ do
 			else
 				wind.text:SetText("")
 			end
+			Fluessig(wind, "wind", rest, dauer or 120, true)
 		end
 
 		-- Druiden-Heilungen: grau, wenn gerade nicht wirkbar (zu wenig Mana);
@@ -2114,7 +2353,31 @@ do
 			ersatzDauer = 15, farbe = { 0.7, 0.45, 1 }, abklingzeit = true, warnen = false, randWennBereit = true,
 			winkel = -35, platz = "aura", bild = "Interface\\Icons\\Spell_Arcane_Arcane04",
 		},
-		-- Druid (5 Dec 2026): Mark of the Wild, second arc inside Read Ley Line.
+		-- Mage (Andreas, 10 Dec 2026): armor spell, quadrant 1 slot 1. Frost Armor, later Ice
+		-- Armor or Mage Armor: one arc for all three, any of them counts as active. A click
+		-- casts the best one you know (cast by name: highest rank). Like Mark of the Wild:
+		-- arc with the time left, flashing with a warning when missing, also out of combat.
+		{
+			key = "ruestung", label = "Armor spell",
+			namen = { "magierüstung", "magische rüstung", "mage armor", "eisrüstung", "ice armor",
+				"frostrüstung", "frost armor" },
+			ids = { 22783, 22782, 6117, 10220, 10219, 7320, 7302, 7301, 7300, 168 },
+			ersatzDauer = 1800, farbe = { 0.45, 0.78, 1 }, abklingzeit = false, warnen = true, warnenImmer = true,
+			warnText = "Keine Rüstung aktiv!",
+			winkel = 0, platz = "segen", bild = "Interface\\Icons\\Spell_Frost_FrostArmor02",
+		},
+		-- Mage (10 Dec 2026): Arcane Intellect on you, slot 2 and the arc inside the armor.
+		-- Arcane Brilliance or Intellect from another mage counts too. Like the armor:
+		-- time left, flashing with a warning when missing. A click casts it on you.
+		{
+			key = "intelligenz", label = "Arcane Intellect", namen = { "arkane intelligenz", "arcane intellect" },
+			buffNamen = { "arkane brillanz", "arcane brilliance" },
+			ids = { 10157, 10156, 1461, 1460, 1459 },
+			ersatzDauer = 1800, farbe = { 1, 0.5, 0.85 }, abklingzeit = false, warnen = true, warnenImmer = true,
+			warnText = "Keine Arkane Intelligenz!",
+			winkel = 0, platz = "segen", bild = "Interface\\Icons\\Spell_Holy_MagicalSentry",
+		},
+		-- Druid (5 Dec 2026): Mark of the Wild, the outer arc (slot 1), Read Ley Line inside Thorns.
 		-- Like the paladin blessing: arc with the time left, flashing with a warning in the
 		-- middle when it is missing, also out of combat (after death or login).
 		-- Gift of the Wild from you or another druid counts too.
@@ -2125,7 +2388,7 @@ do
 			warnText = "Kein Mal der Wildnis!",
 			winkel = 0, platz = "segen", bild = "Interface\\Icons\\Spell_Nature_Regeneration",
 		},
-		-- Druid (5 Dec 2026): Thorns, third arc inside Mark of the Wild.
+		-- Druid (5 Dec 2026): Thorns, the arc inside Mark of the Wild.
 		-- Like Battle Shout: arc with the time left, flashing with a warning only in combat.
 		{
 			key = "dornen", label = "Thorns", namen = { "dornen", "thorns" },
@@ -2289,17 +2552,21 @@ do
 		-- the hunter has ammo, aspect and pet on slots 1 to 3 first
 		local linksNr = {}
 		local n = (istJaeger or istPaladin) and 3 or 0
-		-- after the class icons: Battle Shout, then the race ability
-		for _, key in ipairs({ "schlachtruf", "mdw", "dornen", "elune", "blutrausch", "berserker", "eureka", "leyline" }) do
+		-- One order for icons and arcs (Andreas, 10 Dec 2026): the class spell you learn
+		-- first is slot 1 and the outer arc, then the next class spell, then the race
+		-- ability last (slot after the class icons, innermost arc). Before, the arcs
+		-- followed the list above, so a race arc sat outside the class arc.
+		for _, key in ipairs({ "ruestung", "intelligenz", "schlachtruf", "mdw", "dornen", "elune", "blutrausch", "berserker", "eureka", "leyline" }) do
 			for _, e in ipairs(LISTE) do
-				if e.key == key and e.spell then n = n + 1; linksNr[key] = n end
+				if e.key == key and e.spell then
+					n = n + 1
+					linksNr[key] = n
+					BogenSetzen(e.bogen, radius)
+					radius = radius - 12
+				end
 			end
 		end
 		for _, e in ipairs(LISTE) do
-			if e.spell then
-				BogenSetzen(e.bogen, radius)
-				radius = radius - 12
-			end
 			e.knopf:ClearAllPoints()
 			if db[e.key .. "X"] and db[e.key .. "Y"] then
 				e.knopf:SetPoint("CENTER", f, "CENTER", db[e.key .. "X"], db[e.key .. "Y"])
@@ -2500,6 +2767,7 @@ do
 				if not zeigen then
 					-- known but idle: a faint grey line keeps the arc's place (8 Dec 2026)
 					for _, t in ipairs(e.bogen) do t:Show(); t:SetVertexColor(0.25, 0.25, 0.25, A(0.35)) end
+					Fluessig(e.knopf, e.farbe, 0, 1, false)
 					e.knopf:Hide()
 				else
 					local dauer = e.laufDauer or (db.extraDauer and db.extraDauer[e.key]) or e.ersatzDauer
@@ -2541,6 +2809,17 @@ do
 						-- grau, aber voll sichtbar, damit der rote Rand kräftig bleibt
 						e.knopf:SetAlpha(1)
 						e.knopf.text:SetText("")
+					end
+					-- liquid (10 Dec 2026): race abilities fill up in their arc colour while
+					-- the cooldown runs (glint when ready); buffs drain at the very end
+					if rest > 0 and e.warnen then
+						Fluessig(e.knopf, e.farbe, rest, dauer, false, true)
+					elseif rest > 0 then
+						Fluessig(e.knopf, e.farbe, 0, 1, false)
+					elseif cdRest > 0 then
+						Fluessig(e.knopf, e.farbe, cdRest, e.cdDauer or cdRest, true)
+					else
+						Fluessig(e.knopf, e.farbe, 0, 1, true)
 					end
 				end
 				-- Rand: rot = fehlt bzw. lädt nach, grün = wieder bereit (Elunes Licht)
@@ -2785,9 +3064,12 @@ do
 				k.text:SetTextColor(r, g, b)
 			end
 			RandFarbe(k, not (st.count < 200 or st.ratio < 0.15))
+			-- liquid (10 Dec 2026): the quiver fill in bronze, only below half
+			Fluessig(k, "munition", (st.ratio < 0.5) and (1 - st.ratio) or 0, 1, false)
 		else
 			Weg(munBogen)
 			zahl:SetText("")
+			Fluessig(k, "munition", 0, 1, false)
 			k:Hide()
 		end
 
@@ -2843,7 +3125,10 @@ do
 					k.text:SetText("")
 				end
 				RandFarbe(k, zustand ~= "missing")
+				-- liquid (10 Dec 2026): the pet's health in red, only when it is hurt
+				Fluessig(k, "tier", (tierGesundheit < 1) and (1 - tierGesundheit) or 0, 1, false)
 			else
+				Fluessig(k, "tier", 0, 1, false)
 				local blinkt = kampf and not ruhig
 				Voll(tierBogen, 0.95, 0.2, 0.2, blinkt and puls or 0.6)
 				k.bild:SetTexture(BILD_TIER)
@@ -3245,7 +3530,9 @@ local function Zeichnen()
 			segenKnopf:SetAlpha(1)
 			segenKnopf.text:SetText(segenRest >= 60 and tostring(math.ceil(segenRest / 60)) or (math.ceil(segenRest) .. "s"))
 			segenKnopf.text:SetTextColor(sr, sg, sb)
+			Fluessig(segenKnopf, "segen", segenRest, segenDauer or SEGEN_DAUER, false, true)
 		else
+			Fluessig(segenKnopf, "segen", 0, 1, false)
 			segenKnopf.bild:SetTexture(segenIcon or "Interface\\Icons\\Spell_Holy_FistOfJustice")
 			segenKnopf.bild:SetDesaturated(true)
 			segenKnopf:SetAlpha(0.7)
@@ -3281,6 +3568,7 @@ local function Zeichnen()
 			siegelKnopf:SetAlpha(0.7)
 		end
 		RandFarbe(siegelKnopf, rest > 0)
+		Fluessig(siegelKnopf, "siegel", rest, siegelDauer or SIEGEL_DAUER, false, true)
 	else
 		siegelKnopf:Hide()
 	end
@@ -3673,7 +3961,8 @@ do
 	-- einheit "player": wirkt immer auf dich, auch wenn jemand anderes im Ziel ist
 	-- (Andreas, 4 Dez 2026). Nicht bei Rüstungsset und Stein (zielen auf einen
 	-- Ausrüstungsplatz) und nicht beim Tier (Tier heilen braucht das Tier).
-	local function KlickKnopf(symbol, ziel, art, einheit)
+	-- zweit (10 Dec 2026): optional function giving a spell for the right mouse button
+	local function KlickKnopf(symbol, ziel, art, einheit, zweit)
 		art = art or "item"
 		local b = CreateFrame("Button", nil, huelle, "SecureActionButtonTemplate")
 		b:SetFrameStrata(symbol:GetFrameStrata())
@@ -3683,6 +3972,7 @@ do
 		-- Umschalt + Klick benutzt nichts (Umschalt + ziehen verschiebt das Symbol)
 		b:SetAttribute("shift-type1", "nichts")
 		if einheit then b:SetAttribute("unit1", einheit) end
+		if zweit then b:SetAttribute("type2", "spell") end
 		local hell = b:CreateTexture(nil, "HIGHLIGHT")
 		hell:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
 		hell:SetBlendMode("ADD")
@@ -3698,6 +3988,9 @@ do
 				GameTooltip:AddLine(" ")
 				GameTooltip:AddLine("Nichts Passendes in der Tasche zum Benutzen.", 0.6, 0.6, 0.6)
 			end
+			if self.zweitName then
+				GameTooltip:AddLine("Rechtsklick: " .. self.zweitName .. " wirken", 0.5, 0.83, 1)
+			end
 			GameTooltip:Show()
 		end)
 		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -3711,7 +4004,7 @@ do
 			if h then h(symbol) end
 		end)
 		b:Hide()
-		knoepfe[#knoepfe + 1] = { knopf = b, symbol = symbol, ziel = ziel, art = art }
+		knoepfe[#knoepfe + 1] = { knopf = b, symbol = symbol, ziel = ziel, art = art, zweit = zweit }
 	end
 
 	-- Essen
@@ -3748,6 +4041,11 @@ do
 		local id = Vorrat.WindZiel()
 		if id then return id, nil, " benutzen (" .. (GetItemCountFn(id) or 0) .. " dabei)" end
 	end, "item", "player")
+	-- Magier: Wasser trinken (links), neues herbeizaubern (rechts)
+	KlickKnopf(Vorrat.wasser, function()
+		local id = Vorrat.WasserZiel()
+		if id then return id, nil, " trinken (" .. (GetItemCountFn(id) or 0) .. " dabei)" end
+	end, "item", "player", function() return Vorrat.WasserZauber() end)
 	-- Verband: auf dich selbst
 	KlickKnopf(Vorrat.verband, function()
 		local id = Vorrat.VerbandZiel()
@@ -3829,6 +4127,17 @@ do
 					b:SetAttribute("item1", nil)
 					b:SetAttribute("target-slot", nil)
 					b.itemName = nil
+				end
+				if k.zweit then
+					local zid = k.zweit()
+					local zname = zid and SpellName(zid)
+					if zname and not Geheim(zname) then
+						b:SetAttribute("spell2", zname)
+						b.zweitName = zname
+					else
+						b:SetAttribute("spell2", nil)
+						b.zweitName = nil
+					end
 				end
 				b:Show()
 			else
@@ -3982,6 +4291,7 @@ do
 		{ key = "werte", q = 2, nr = 4, label = L["Stat buffs"], frame = function() return Vorrat.werte end },
 		{ key = "set", q = 2, nr = 3, label = L["Armor kits"], frame = function() return Vorrat.set end },
 		{ key = "essen", q = 2, nr = 2, label = L["Food"], frame = function() return Vorrat.essen end },
+		{ key = "wasser", q = 2, nr = 2.5, label = L["Conjured water"], nurWasser = true, frame = function() return Vorrat.wasser end },
 		{ key = "stein", q = 2, nr = 1, label = L["Weapon stone"], frame = function() return steinKnopf end },
 	}
 	for i, h in ipairs(Vorrat.heile) do
@@ -3999,7 +4309,7 @@ do
 	end
 	for _, e in ipairs(Extra.Eintraege) do
 		-- after the class icons in quadrant 1: Battle Shout, then Elune's Light
-		tinsert(SYMBOLE, { key = e.key, extra = e, q = 1, nr = (e.key == "schlachtruf" or e.key == "mdw" or e.key == "dornen") and 10 or 11, label = L[e.label],
+		tinsert(SYMBOLE, { key = e.key, extra = e, q = 1, nr = (e.key == "ruestung" or e.key == "intelligenz" or e.key == "schlachtruf" or e.key == "mdw" or e.key == "dornen") and 10 or 11, label = L[e.label],
 			frame = function() return e.knopf end })
 	end
 
@@ -4348,6 +4658,9 @@ do
 	KSchalter(kHinweis, L["Range dot"],
 		function() return db and not db.reichweiteAus end,
 		function(an) db.reichweiteAus = (not an) or nil end, L["A dot below your character with an enemy as target: green when a ranged attack works (Charge, Shoot, Throw, Auto Shot or a spell), red when not. Below it the ability that works, or too close / too far."])
+	KSchalter(kHinweis, L["Liquid in potions and bandage"],
+		function() return db and not db.fluessigAus end,
+		function(an) db.fluessigAus = (not an) or nil end, L["While the cooldown runs, the healing potion, mana potion and bandage icons fill up with liquid (red, blue, linen) from the bottom, with the seconds left on it. When it is full, the icon glints once. The windstone gets wind instead, which calms down. In the lower left, race abilities fill up the same way in their arc colour, buffs drain at the very end, and the hunter's pet and quiver show their level."])
 	-- the hunter uses the minimap button from Core.lua (arrow or rifle icon)
 	KSchalter(kHinweis, L["Minimap button"],
 		function()
@@ -4437,7 +4750,8 @@ do
 		for _, sy in ipairs(SYMBOLE) do
 			if (not sy.extra or sy.extra.spell) and not (sy.heil and not Vorrat.HeilID(sy.heil))
 				and not (sy.nurMana and not Vorrat.mitMana)
-				and not (sy.nurWind and not Vorrat.mitWind) then
+				and not (sy.nurWind and not Vorrat.mitWind)
+				and not (sy.nurWasser and not Vorrat.WasserKennt()) then
 				tinsert(quad[sy.q], sy)
 			end
 		end
@@ -4451,9 +4765,9 @@ do
 		-- what each icon does, shown in the switch tooltip
 		local SYMBOL_TIPP = {
 			mana = L["Mana potion: always shown for classes with mana, grey without one. A click drinks it."],
-			wind = L["Windstone (Skyborne): restores health and mana, only in Skywall. A click uses it."],
+			wind = L["Windstone (Skyborne): restores health and mana. Shown when you carry a windstone and are on Zephras Isle, the only place it works; otherwise this switch stays off. While its cooldown runs, wind blows over the icon and calms down. A click uses it."],
 			trank = L["Healing potion: always shown, grey with a red border when you have none. A click drinks it."],
-			verband = L["Bandage: always shown, grey with a red border when you have none. A click puts it on you."],
+			verband = L["Bandage: shown when you have the profession First Aid, grey with a red border when you have none you can use. A click puts it on you. Without First Aid this switch stays off."],
 			heim = L["Hearthstone with its cooldown. A click uses it."],
 			werte = L["Stat buffs from scrolls and elixirs. From other players only Fortitude, Arcane Intellect and Divine Spirit count, because a scroll does not stack with them. A click uses one for the first missing stat."],
 			set = L["Armor kits on chest, legs, hands and feet. A click puts the best kit on the first slot without one."],
@@ -4469,6 +4783,9 @@ do
 			elune = L["Elune's Light: arc while it runs, then the cooldown. A click casts it."],
 			dornen = L["Thorns with the time left. Flashes in combat when it is missing. A click casts it on you."],
 			mdw = L["Mark of the Wild with the time left. Flashes when it is missing. A click casts it on you."],
+			ruestung = L["Your armor spell (Frost Armor, later Ice Armor or Mage Armor) with the time left. Flashes when it is missing. A click casts the best one you know."],
+			intelligenz = L["Arcane Intellect on you with the time left. Arcane Brilliance or Intellect from another mage counts too. Flashes when it is missing. A click casts it on you."],
+			wasser = L["Conjured water: how much you carry, red border below 5. Left-click drinks it, right-click conjures new water. Shows once you know Conjure Water."],
 			leyline = L["Read Ley Line: arc while the regeneration runs, then the cooldown. A click casts it (not in combat)."],
 		}
 		local function Bauen(sy, spalte, zeile, versatz)
@@ -4478,7 +4795,11 @@ do
 				or (sy.extra and L["Race ability with its cooldown. A click uses it."]) or nil
 			tipp = (tipp and (tipp .. "\n\n") or "") .. L["Shows or hides this icon on the arc."]
 			local b = Schalter(symFeld, sy.label, spalte * HALB + (spalte == 1 and 12 or 0), -zeile * 26 - versatz,
-				function() return not (db and db.symbolAus and db.symbolAus[sy.key]) end,
+				function()
+					if sy.key == "verband" and not Vorrat.MitErsteHilfe() then return false end
+					if sy.key == "wind" and not Vorrat.WindDa() then return false end
+					return not (db and db.symbolAus and db.symbolAus[sy.key])
+				end,
 				function(an)
 					db.symbolAus = db.symbolAus or {}
 					db.symbolAus[sy.key] = (not an) or nil
@@ -4486,6 +4807,29 @@ do
 					if sy.q == 4 and Layout then Layout() end
 				end, tipp)
 			b:SetWidth(HALB - 16)
+			-- bandage (10 Dec 2026): only with the profession First Aid. Without it the
+			-- switch shows off, greyed, and a click says why (WoW only says "cannot use")
+			-- windstone (10 Dec 2026): the same, only on Zephras Isle
+			local bedingung = (sy.key == "verband" and Vorrat.MitErsteHilfe)
+				or (sy.key == "wind" and Vorrat.WindDa) or nil
+			if bedingung then
+				local meldung = sy.key == "verband"
+					and L["Bandages need the profession First Aid. Learn it from a First Aid trainer first."]
+					or L["The windstone icon needs a windstone in your bags, and it only works on Zephras Isle. There you can switch it on."]
+				local basisKlick, basisAuf = b:GetScript("OnClick"), b.Auffrischen
+				function b:Auffrischen()
+					basisAuf(self)
+					self:SetAlpha(bedingung() and 1 or 0.45)
+				end
+				b:SetScript("OnClick", function(self, ...)
+					if not bedingung() then
+						Print(meldung)
+						self:Auffrischen()
+						return
+					end
+					basisKlick(self, ...)
+				end)
+			end
 		end
 		for i, sy in ipairs(quad[2]) do Bauen(sy, 0, oben - i, 0) end
 		for i, sy in ipairs(quad[3]) do Bauen(sy, 1, oben - i, 0) end
@@ -4709,7 +5053,7 @@ do
 		Add(L["Bandage: puts it on you."])
 		Add(L["Healing potion: drinks it."])
 		if Vorrat.mitMana then Add(L["Mana potion: drinks it (same cooldown as healing potions)."]) end
-		if Vorrat.mitWind then Add(L["Windstone: uses it (only in Skywall)."]) end
+		if Vorrat.mitWind then Add(L["Windstone: uses it (only on Zephras Isle)."]) end
 		local zauber = {}
 		if istPaladin then zauber = { L["Seal"], L["Aura"], L["Blessing"] } end
 		if istJaeger then

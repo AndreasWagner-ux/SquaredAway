@@ -11,11 +11,14 @@ Squared Away draws arcs around your character, from 7 to 5 o'clock, open at the 
 | Class | Arcs (outside to inside) |
 |---|---|
 | Hunter | Ammo (quiver fill, shots left), aspect, pet (health and happiness) |
-| Paladin | Seal (time left), aura, blessing |
+| Paladin | Aura, seal (time left), blessing |
 | Warrior | Battle Shout |
 | Druid | Mark of the Wild (time left), Thorns (time left) |
+| Mage | Armor spell: Frost Armor, later Ice Armor or Mage Armor (time left), Arcane Intellect (time left; Arcane Brilliance or another mage's counts too). Both flash with a warning when missing |
 | Night elf | Elune's Light while it runs |
 | Skyborne | Read Leyline: the regeneration while it runs, then the cooldown |
+
+Arcs and icons follow one order: the class spell you learn first is the outer arc and icon slot 1, the next class spell comes next, and a race ability is always last (innermost arc, the slot after the class icons).
 
 Arc colours for the hunter: Hawk, Beast and Wild aspects blue, Monkey green, Cheetah and Pack yellow, red and flashing when no aspect is active. The pet arc turns red when your pet is missing or dead; in combat a warning appears in the middle of the screen.
 
@@ -25,7 +28,7 @@ The icons sit on fixed places around the arcs, the same for every class. Slot 1 
 
 | Where | Icons |
 |---|---|
-| Lower left (from 7 o'clock up) | Class icons in arc order (hunter: ammo, aspect, pet; paladin: seal, aura, blessing; warrior: Battle Shout; druid: Mark of the Wild, Thorns), then your race ability (Elune's Light, Blood Fury, Berserking, Eureka!, Read Leyline) |
+| Lower left (from 7 o'clock up) | Class icons in arc order (hunter: ammo, aspect, pet; paladin: seal, aura, blessing; warrior: Battle Shout; druid: Mark of the Wild, Thorns; mage: armor spell, Arcane Intellect), then your race ability (Elune's Light, Blood Fury, Berserking, Eureka!, Read Leyline) |
 | Upper left (from 9 o'clock up) | Weapon, food, armor kits, stat buffs, hearthstone |
 | Lower right (from 5 o'clock up) | Bandage, healing potion, mana potion (classes with mana), heals (druid: Healing Touch, Rejuvenation; paladin: Holy Light, Flash of Light; priest: Heal, Renew; shaman: Healing Wave, Lesser Healing Wave), windstone (Skyborne) always last. No empty slots here: what your character does not have (or what you switch off) gives up its place |
 
@@ -35,10 +38,13 @@ All icons line up on an invisible ring just outside the arcs, so the gaps are ev
 - **Click an icon** to use it: food, armor kit, stat buff item, stone, hearthstone, bandage, healing or mana potion, class and race abilities. A click always works on yourself, even when someone else is your target. Food and stat buffs use the item you used last, otherwise the best one in your bags.
 - **Hunter:** click the ammo icon at a vendor to buy the best ammo for your weapon and level (whole stacks, never more than your gold allows; weaker ammo only after a confirmation). The aspect icon casts your last aspect. The pet icon calls, revives or heals your pet, whatever is needed.
 - **Weapon:** shows your sharpening stone or weightstone with minutes left, and your weapon skill (yellow while it rises, green when it is at the maximum).
-- **Bandage and healing potion:** always shown. Grey with a red border when you have none. After use a red number counts down "Recently Bandaged" or the potion cooldown, also in combat.
+- **Conjured water (mage):** in the upper left right after the food, once you know Conjure Water. Shows how much you carry, red border below 5. Left-click drinks the best one, right-click conjures new water.
+- **Bandage and healing potion:** always shown (the bandage only with the profession First Aid: without it the icon is gone, quadrant 4 closes up and its switch in the settings stays off; WoW itself only says the item cannot be used). If your First Aid is too low for your bandages, the tooltip says which skill you need, for example "Needs First Aid 20 (you have 5)". Bandages need First Aid 1, 20, 50, 75, 100, 125, 150, 175, 200 and 225, from Linen to Heavy Runecloth. Grey with a red border when you have none. After use a red number counts down "Recently Bandaged" or the potion cooldown, also in combat.
 - **Mana potion:** always shown for classes with mana, like the healing potion (grey with a red border without one).
+- **Liquid:** while the cooldown runs, the healing potion (red), mana potion (blue) and bandage (linen) icons fill up from the bottom like a flask, with waves and small bubbles and the seconds left on the liquid. In combat it moves more calmly. When it is full, the icon glints once. The windstone gets wind instead. Switch in the settings under Hints.
+- **Liquid in the lower left:** race abilities (Read Leyline, Elune's Light, Blood Fury, Berserking, Eureka!) fill up in their arc colour while the cooldown runs, then glint. Buffs (armor, Arcane Intellect, Mark of the Wild, Thorns, Battle Shout, seal, blessing) drain at the very end: the last minute, at most the last third of their time. Hunter: the pet icon shows its health in red while it is hurt, the ammo icon the quiver fill in bronze below half. The same switch as the liquid.
 - **Heals:** shown once learned. A click casts the highest rank you know on you; Rejuvenation and Renew show their time left on you. Grey when you lack the mana.
-- **Windstone (Skyborne):** restores health and mana, usable only in Skywall. Shows how many you carry and its own cooldown; grey outside Skywall.
+- **Windstone (Skyborne):** restores health and mana, usable only on Zephras Isle. So the icon only shows there, and only once you carry a windstone; otherwise it is gone, quadrant 4 closes up and its switch in the settings stays off. Shows how many you carry and its own cooldown; while the cooldown runs, wind blows over the icon and calms down toward the end, then a short swirl. Squared Away recognises the isle by its zone name, and remembers it once the stone was usable there.
 - **Stat weights per class:** food, scrolls and elixirs are ranked by what your class needs. The stat buff icon checks four stats per class. Buffs from other players count too (Fortitude, Divine Spirit, Arcane Intellect).
 - **In combat:** icons turn grey but stay clickable, and timers keep counting.
 - **Move a single icon:** shift + drag. `/sqa bogen symbol` puts all icons back.
