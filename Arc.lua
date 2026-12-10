@@ -25,7 +25,18 @@
 
 local ADDON, ns = ...
 
-local istJaeger = select(2, UnitClass("player")) == "HUNTER"
+-- the shared tools from ArcBasis.lua (split 0.4.4)
+local Arc = ns.Arc
+local istJaeger, istPaladin, PUNKTE, START_WINKEL, BOGEN_WINKEL, Print = Arc.istJaeger, Arc.istPaladin, Arc.PUNKTE, Arc.START_WINKEL, Arc.BOGEN_WINKEL, Arc.Print
+local Test, Geheim, A, ImKampf, InInstanz, Versteckt = Arc.Test, Arc.Geheim, Arc.A, Arc.ImKampf, Arc.InInstanz, Arc.Versteckt
+local SpellName, GetItemInfoInstantFn, GetItemCountFn, GetItemIconFn, GetItemSpellFn, ItemName = Arc.SpellName, Arc.GetItemInfoInstantFn, Arc.GetItemCountFn, Arc.GetItemIconFn, Arc.GetItemSpellFn, Arc.ItemName
+local BuffsLesen, f, alleBoegen, T, Dauer, Bogen = Arc.BuffsLesen, Arc.f, Arc.alleBoegen, Arc.T, Arc.Dauer, Arc.Bogen
+local BogenSetzen, zahl, warnung, warnText, Fehlt, Symbol = Arc.BogenSetzen, Arc.zahl, Arc.warnung, Arc.warnText, Arc.Fehlt, Arc.Symbol
+local RandFarbe, Fluessig, ZauberTooltip, RestText, RingRadius, Platz = Arc.RandFarbe, Arc.Fluessig, Arc.ZauberTooltip, Arc.RestText, Arc.RingRadius, Arc.Platz
+local SYMBOL_KEYS, SymboleZurueck, SymbolPlatz = Arc.SYMBOL_KEYS, Arc.SymboleZurueck, Arc.SymbolPlatz
+local db -- the settings; handed to ArcBasis with Arc.SetzeDB after login
+local Layout -- set further down; handed to ArcBasis with Arc.SetzeLayout
+
 
 -- While the old SiegelBogen addon is still on, the arcs stay off here
 -- (only its settings are copied once), so nothing shows twice.
@@ -33,64 +44,14 @@ local aus = false
 
 local SIEGEL_DAUER = 30 -- bis die echte Dauer einmal gesehen wurde
 local siegelDauer
-local PUNKTE = 48
-local START_WINKEL = 240 -- 7 Uhr
-local BOGEN_WINKEL = 300 -- bis 5 Uhr
 
-local db
 local siegelEnde, siegelName, siegelSpell, siegelIcon
 local SIEGEL_BILD = "Interface\\Icons\\Ability_ThunderBolt"
 local auraAktiv, auraSpell, auraIcon
 local segenEnde, segenDauer, segenName, segenSpell, segenIcon
 local SEGEN_DAUER = 3600
--- Siegel, Aura und Segen nur beim Paladin
-local istPaladin = select(2, UnitClass("player")) == "PALADIN"
 local nachUrteilPruefen = false
 
-local function Print(m)
-	DEFAULT_CHAT_FRAME:AddMessage("|cff7fd4ffSquared Away:|r " .. m)
-end
-
-local function Test(m)
-	if db and db.test then DEFAULT_CHAT_FRAME:AddMessage("|cff999999[Test] " .. m .. "|r") end
-end
-
-local function Geheim(v)
-	return issecretvalue and issecretvalue(v) or false
-end
-
--- Deckkraft der Bögen (10 bis 100 Prozent, /sqa bogen deckkraft)
-local function A(wert)
-	return wert * ((db and db.deckkraft or 100) / 100)
-end
-
-local function ImKampf()
-	return InCombatLockdown() or UnitAffectingCombat("player")
-end
-
--- in a dungeon or raid ("Ini")
-local function InInstanz()
-	local drin, typ = IsInInstance()
-	return drin and (typ == "party" or typ == "raid") or false
-end
-
--- switched off in the settings for combat or for dungeons and raids
--- (Andreas, 4 Dec 2026): arcs, icons and the dot go away, the warnings stay
-local function Versteckt()
-	if not db then return false end
-	return (db.kampfAus and ImKampf()) or (db.instanzAus and InInstanz()) or false
-end
-
-local function SpellName(id)
-	if C_Spell and C_Spell.GetSpellName then
-		local ok, n = pcall(C_Spell.GetSpellName, id)
-		if ok then return n end
-	end
-	if GetSpellInfo then
-		local ok, n = pcall(GetSpellInfo, id)
-		if ok then return n end
-	end
-end
 
 ---------------------------------------------------------------------------
 -- Gewichtssteine (stumpfe Waffen) und Wetzsteine (scharfe Waffen)
@@ -118,23 +79,6 @@ local STEIN_BILD = {
 local steinEnde, steinItem
 local steinZauber = {}
 
-local GetItemInfoInstantFn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
-local GetItemCountFn = (C_Item and C_Item.GetItemCount) or GetItemCount
-local GetItemIconFn = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
-local GetItemSpellFn = (C_Item and C_Item.GetItemSpell) or GetItemSpell
-
-local function ItemName(id)
-	if C_Item and C_Item.GetItemNameByID then
-		local n = C_Item.GetItemNameByID(id)
-		if n then return n end
-	end
-	if GetItemInfo then
-		local n = GetItemInfo(id)
-		if n then return n end
-	end
-	-- Name noch nicht geladen: beim Spiel anfordern, beim nächsten Mal ist er da
-	if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
-end
 
 -- "blunt" (Streitkolben, Hammer, Stab), "sharp" (Schwert, Axt, Dolch, Stangenwaffe) oder nil
 local function Schneide()
@@ -259,79 +203,6 @@ local function Art(name)
 	if l:find("aura", 1, true) then return "aura" end
 end
 
--- Buffs lesen, nur wenn das Spiel es erlaubt; sonst nil ("weiß nicht")
-local function BuffsLesen()
-	if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
-	if C_Secrets and C_Secrets.ShouldAurasBeSecret then
-		local ok, geheim = pcall(C_Secrets.ShouldAurasBeSecret)
-		if ok and geheim then return nil end
-	end
-	local liste = {}
-	for i = 1, 40 do
-		local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
-		if not ok then return nil end
-		if not a then break end
-		if Geheim(a.name) or Geheim(a.expirationTime) or Geheim(a.spellId) or Geheim(a.icon) or Geheim(a.duration) then return nil end
-		-- von dir selbst gewirkt? (unbekannt zählt als ja)
-		local vonMir = true
-		if not Geheim(a.sourceUnit) and not Geheim(a.isFromPlayerOrPlayerPet) then
-			if a.sourceUnit ~= nil then
-				vonMir = (a.sourceUnit == "player")
-			elseif a.isFromPlayerOrPlayerPet ~= nil then
-				vonMir = a.isFromPlayerOrPlayerPet and true or false
-			end
-		end
-		liste[#liste + 1] = { name = a.name, ende = a.expirationTime, dauer = a.duration, spell = a.spellId, icon = a.icon, vonMir = vonMir,
-			instanz = not Geheim(a.auraInstanceID) and a.auraInstanceID or nil, index = i }
-	end
-	return liste
-end
-
----------------------------------------------------------------------------
--- Anzeige
----------------------------------------------------------------------------
-local f = CreateFrame("Frame", "SquaredAwayArcFrame", UIParent)
-f:SetSize(1, 1)
-f:SetFrameStrata("MEDIUM")
-f:SetMovable(true)
-f:Hide()
-
--- every arc, for the hover tooltip (10 Dec 2026); an arc's .info() gives its title and state
-local alleBoegen = {}
--- text from the locales (they load before this file)
-local function T(k) return (ns.L and ns.L[k]) or k end
--- "23 Min." / "45 Sek." / "1 Std. 5 Min."
-local function Dauer(sek)
-	sek = math.max(0, math.floor(sek + 0.5))
-	if sek >= 3600 then return (T("%d h %d min")):format(math.floor(sek / 3600), math.floor(sek % 3600 / 60)) end
-	if sek >= 60 then return (T("%d min")):format(math.ceil(sek / 60)) end
-	return (T("%d sec")):format(sek)
-end
-
-local function Bogen(radius, dicke)
-	local punkte = {}
-	alleBoegen[#alleBoegen + 1] = punkte
-	local laenge = (2 * math.pi * radius) * (BOGEN_WINKEL / 360) / PUNKTE
-	for i = 1, PUNKTE do
-		local t = f:CreateTexture(nil, "ARTWORK")
-		t:SetTexture("Interface\\Buttons\\WHITE8x8")
-		t:SetSize(laenge + 1, dicke)
-		punkte[i] = t
-	end
-	return punkte
-end
-
-local function BogenSetzen(punkte, radius)
-	punkte.radius = radius
-	local laenge = (2 * math.pi * radius) * (BOGEN_WINKEL / 360) / PUNKTE
-	for i, t in ipairs(punkte) do
-		t:SetWidth(laenge + 1)
-		local w = math.rad(START_WINKEL - BOGEN_WINKEL * (i - 1) / (PUNKTE - 1))
-		t:ClearAllPoints()
-		t:SetPoint("CENTER", f, "CENTER", math.cos(w) * radius, math.sin(w) * radius)
-		if t.SetRotation then pcall(t.SetRotation, t, w + math.pi / 2) end
-	end
-end
 
 -- 8 Dec 2026 (Andreas): every arc as thick as the druid's (4)
 local siegelBogen = Bogen(160, 4)
@@ -353,224 +224,6 @@ segenBogen.info = function()
 	return T("Blessing"), T("No blessing on you")
 end
 
-local zahl = f:CreateFontString(nil, "OVERLAY")
-zahl:SetFont(STANDARD_TEXT_FONT, 22, "OUTLINE")
-
--- Warnung in der Bildschirmmitte, wie die Aspekt-Erinnerung beim Jäger
-local warnung = CreateFrame("Frame", nil, UIParent)
-warnung:SetSize(400, 60)
-warnung:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
-warnung:SetFrameStrata("HIGH")
-local warnText = warnung:CreateFontString(nil, "OVERLAY")
-warnText:SetFont(STANDARD_TEXT_FONT, 24, "OUTLINE")
-warnText:SetPoint("CENTER")
-warnText:SetTextColor(1, 0.25, 0.25)
-warnung:Hide()
-
--- fehlt etwas, das wir schon einmal gesehen haben? (nicht tot, nicht im Flug)
-local buffsGeprueft = false -- erst warnen, wenn die Buffs nach dem Einloggen einmal gelesen wurden
-local function Fehlt(aktiv, kennt)
-	if aktiv or not kennt or not db or db.warnung == false or not buffsGeprueft then return false end
-	if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return false end
-	if UnitOnTaxi and UnitOnTaxi("player") then return false end
-	return true
-end
-
-local Layout -- weiter unten gesetzt, der Griff braucht es schon hier
-
--- Symbole (Aura bei 7:30, Segen rechts darunter): Tooltip beim Drüberfahren,
--- mit gedrückter Umschalttaste verschiebbar
-local function Symbol(globalName, keyX, keyY, tooltip)
-	local k = CreateFrame("Button", globalName, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
-	k:SetSize(34, 34)
-	k.bild = k:CreateTexture(nil, "ARTWORK")
-	k.bild:SetAllPoints()
-	k.bild:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-	-- Rahmen wie bei den Aktionsleisten
-	k.rahmen = k:CreateTexture(nil, "OVERLAY", nil, -1)
-	k.rahmen:SetTexture("Interface\\Buttons\\UI-Quickslot2")
-	k.rahmen:SetSize(34 * 64 / 36, 34 * 64 / 36)
-	k.rahmen:SetPoint("CENTER", k, "CENTER", 0, 0)
-	-- Aufhellen beim Drüberfahren, wie bei den Aktionsleisten
-	local hell = k:CreateTexture(nil, "HIGHLIGHT")
-	hell:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
-	hell:SetBlendMode("ADD")
-	hell:SetAllPoints()
-	-- Zahlen wie beim Jäger: dunkler Streifen unten im Symbol, Schrift mit Umrandung
-	local streifen = k:CreateTexture(nil, "ARTWORK", nil, 2)
-	streifen:SetTexture("Interface\\Buttons\\WHITE8x8")
-	streifen:SetVertexColor(0, 0, 0, 0.7)
-	streifen:SetPoint("BOTTOMLEFT", k, "BOTTOMLEFT", 0, 0)
-	streifen:SetPoint("BOTTOMRIGHT", k, "BOTTOMRIGHT", 0, 0)
-	streifen:SetHeight(14)
-	streifen:Hide()
-	k.streifen = streifen -- the liquid (Liquid.lua) hides it while it shows
-	k.text = k:CreateFontString(nil, "OVERLAY", nil, 2)
-	k.text:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
-	k.text:SetPoint("CENTER", streifen, "CENTER", 0, 0)
-	-- Streifen nur zeigen, wenn eine Zahl da ist
-	local setText = k.text.SetText
-	k.text.SetText = function(self, t)
-		setText(self, t)
-		if t and t ~= "" and not self.ohneStreifen then streifen:Show() else streifen:Hide() end
-	end
-	k:RegisterForDrag("LeftButton")
-	k:SetMovable(true)
-	k:SetScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		tooltip()
-		GameTooltip:AddLine(" ")
-		GameTooltip:AddLine("Umschalt + ziehen: Icon verschieben", 0.6, 0.6, 0.6)
-		GameTooltip:Show()
-	end)
-	k:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	k:SetScript("OnDragStart", function(self)
-		if IsShiftKeyDown() or (db and db.ziehen) then
-			self.ziehtGerade = true
-			self:StartMoving()
-		end
-	end)
-	k:SetScript("OnDragStop", function(self)
-		if not self.ziehtGerade then return end
-		self.ziehtGerade = false
-		self:StopMovingOrSizing()
-		if self.SetUserPlaced then pcall(self.SetUserPlaced, self, false) end
-		local bx, by = self:GetCenter()
-		local fx, fy = f:GetCenter()
-		db[keyX], db[keyY] = math.floor(bx - fx + 0.5), math.floor(by - fy + 0.5)
-		Layout()
-	end)
-	return k
-end
-
--- Thin 1px border around an icon: green = active, red = missing
-local RAND_GRUEN, RAND_ROT = { 0.15, 0.9, 0.2 }, { 0.95, 0.1, 0.1 }
-local function RandFarbe(k, gut)
-	if not k.duennRand then
-		k.duennRand = {}
-		for i = 1, 4 do
-			local t = k:CreateTexture(nil, "OVERLAY", nil, 3)
-			t:SetTexture("Interface\\Buttons\\WHITE8x8")
-			k.duennRand[i] = t
-		end
-		local r, D = k.duennRand, 1
-		r[1]:SetPoint("TOPLEFT", k, "TOPLEFT", -D, D); r[1]:SetPoint("TOPRIGHT", k, "TOPRIGHT", D, D); r[1]:SetHeight(D)
-		r[2]:SetPoint("BOTTOMLEFT", k, "BOTTOMLEFT", -D, -D); r[2]:SetPoint("BOTTOMRIGHT", k, "BOTTOMRIGHT", D, -D); r[2]:SetHeight(D)
-		r[3]:SetPoint("TOPLEFT", k, "TOPLEFT", -D, D); r[3]:SetPoint("BOTTOMLEFT", k, "BOTTOMLEFT", -D, -D); r[3]:SetWidth(D)
-		r[4]:SetPoint("TOPRIGHT", k, "TOPRIGHT", D, D); r[4]:SetPoint("BOTTOMRIGHT", k, "BOTTOMRIGHT", D, -D); r[4]:SetWidth(D)
-	end
-	local c = gut and RAND_GRUEN or RAND_ROT
-	for _, t in ipairs(k.duennRand) do t:SetVertexColor(c[1], c[2], c[3], 1) end
-end
-
--- Liquid in an icon while its cooldown runs (Liquid.lua, 10 Dec 2026): healing potion,
--- mana potion, bandage. rest = seconds left, dauer = the whole cooldown. Without a
--- cooldown (or switched off) the liquid goes away; fertig = the cooldown just ended,
--- then it glints once. Built the first time it is needed; nil if the client can't.
--- art "wind": wind over the windstone instead of liquid (the same switch).
--- leeren (10 Dec 2026, quadrant 1 buffs): the other way round, the icon drains at the
--- end of a buff: in the last minute, at most the last third (a 30 s seal: 10 s).
-local function Fluessig(k, art, rest, dauer, fertig, leeren)
-	if k.fl == nil then
-		local F = ns.Fluessig
-		if art == "wind" then
-			k.fl = (F and F.WindAnbringen and F.WindAnbringen(k)) or false
-		else
-			k.fl = (F and F.Anbringen(k, art)) or false
-		end
-	end
-	if not k.fl then return end
-	if leeren then
-		local fenster = math.min(60, (dauer or 60) / 3)
-		if rest and rest > 0 and rest <= fenster and not (db and db.fluessigAus) then
-			k.fl:Zeigen(rest / fenster)
-		else
-			k.fl:Aus(false)
-		end
-	elseif rest and rest > 0 and not (db and db.fluessigAus) then
-		k.fl:Zeigen(1 - rest / math.max(dauer, rest))
-	else
-		k.fl:Aus(fertig)
-	end
-end
-
-local function ZauberTooltip(spell, name, ersatz)
-	local ok = false
-	if name and spell and GameTooltip.SetSpellByID then
-		ok = pcall(GameTooltip.SetSpellByID, GameTooltip, spell)
-	end
-	if not ok then
-		GameTooltip:ClearLines()
-		if name then GameTooltip:AddLine(name, 1, 1, 1) else GameTooltip:AddLine(ersatz, 1, 0.3, 0.3) end
-	end
-end
-
-local function RestText(sek)
-	if sek >= 60 then return math.ceil(sek / 60) .. " Min." end
-	return math.ceil(sek) .. " Sek."
-end
-
--- Alignment ring (invisible, shown while moving the arcs), Andreas 3 Dec 2026.
--- The ring runs just outside the outer arc; every icon sits outside it and
--- its nearest point (a corner, or the flat side at 3, 6, 9 and 12 o'clock)
--- just touches the ring. So the gap between arc and icons is the same all
--- the way round. (First try had the outer corners on an outer ring: at
--- 9 o'clock that pushed the icons too far out.)
--- Ring radius = r + 30 - 17 * sqrt 2: at 45 degrees the centre stays r + 30.
-local HALB = 17 -- half the icon size (34)
-local function RingRadius(r) return r + 30 - HALB * math.sqrt(2) end
-
--- nearest point of an icon centred at distance d, angle w
-local function Naechster(d, w)
-	local x = math.max(0, math.abs(d * math.cos(w)) - HALB)
-	local y = math.max(0, math.abs(d * math.sin(w)) - HALB)
-	return math.sqrt(x * x + y * y)
-end
-
--- distance of the icon centre for angle w (radians) so the nearest point
--- lies on the ring (found by halving, it grows with d)
-local function RingAbstand(w, r)
-	local R = RingRadius(r)
-	local lo, hi = R, R + 2 * HALB
-	for _ = 1, 30 do
-		local m = (lo + hi) / 2
-		if Naechster(m, w) < R then lo = m else hi = m end
-	end
-	return (lo + hi) / 2
-end
-
--- Slot nr in quadrant q (see the top of this file), r = arc radius.
--- Slots are about 52 apart (centre to centre), slot 1 at the lower end.
-local function Platz(q, nr, r)
-	local schritt = math.deg(2 * math.asin(math.min(1, 26 / (r + 30))))
-	local w
-	if q == 1 then w = 240 - (nr - 1) * schritt      -- 7 o'clock, upwards
-	elseif q == 2 then w = 180 - (nr - 1) * schritt  -- 9 o'clock, upwards
-	elseif q == 3 then w = 0 + (nr - 1) * schritt    -- 3 o'clock, upwards
-	else w = -60 + (nr - 1) * schritt end            -- 5 o'clock, upwards
-	w = math.rad(w)
-	local d = RingAbstand(w, r)
-	return math.cos(w) * d, math.sin(w) * d
-end
-
--- all icons that can be moved by hand (db[key .. "X"], db[key .. "Y"])
-local SYMBOL_KEYS = { "icon", "segen", "siegel", "stein", "essen", "set", "werte", "heim",
-	"verband", "trank", "mana", "elune", "schlachtruf", "munition", "aspekt", "tier",
-	"blutrausch", "berserker", "eureka", "leyline", "mdw", "dornen", "wind", "reichweite", "heilber", "verjuengung",
-	"hlicht", "lblitz", "pheil", "erneuerung", "welle", "kwelle", "ruestung", "intelligenz", "wasser" }
-local function SymboleZurueck()
-	for _, k in ipairs(SYMBOL_KEYS) do db[k .. "X"], db[k .. "Y"] = nil, nil end
-end
-
--- put an icon on its slot, or where it was moved by hand (Shift + drag)
-local function SymbolPlatz(k, key, q, nr, r)
-	k:ClearAllPoints()
-	if db[key .. "X"] and db[key .. "Y"] then
-		k:SetPoint("CENTER", f, "CENTER", db[key .. "X"], db[key .. "Y"])
-	else
-		k:SetPoint("CENTER", f, "CENTER", Platz(q, nr, r))
-	end
-end
 
 local auraKnopf = Symbol("SquaredAwayArcAuraSymbol", "iconX", "iconY", function()
 	ZauberTooltip(auraSpell, auraAktiv, "Keine Aura aktiv")
@@ -3452,6 +3105,7 @@ Layout = function()
 	Punkt.Setzen(r)
 	Reichweite.Setzen(r)
 end
+Arc.SetzeLayout(Layout)
 
 local function Zeichnen()
 	if not db then return end
@@ -3703,7 +3357,7 @@ local function Nachpruefen(grund)
 	end
 	auraAktiv = aura and aura.name or nil
 	if auraAktiv then db.kenntAura = true end
-	buffsGeprueft = true
+	Arc.BuffsGeprueft(true)
 	Vorrat.Buffs(liste)
 	Extra.Buffs(liste)
 	Jaeger.Buffs(liste)
@@ -3766,6 +3420,7 @@ ev:SetScript("OnEvent", function(self, event, a1, a2, a3)
 			C.arcV = 1
 		end
 		db = ns.Geteilt(SquaredAwayDB.arc, C.arc, GEMEINSAM)
+		Arc.SetzeDB(db)
 		-- 0.20.1: learned food buffs could contain scroll buffs; forget them
 		-- once, they are learned again at the next meal
 		if (db.essenBuffsV or 1) < 2 then
