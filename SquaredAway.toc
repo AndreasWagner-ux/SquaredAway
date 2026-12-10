@@ -17,5 +17,6 @@ Core.lua
 Liquid.lua
 ArcBasis.lua
 ArcVorrat.lua
+ArcKlasse.lua
 Arc.lua
 Ley.lua
