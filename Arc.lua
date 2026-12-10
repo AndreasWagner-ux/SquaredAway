@@ -1236,6 +1236,11 @@ do
 		local id = Vorrat.WasserZiel()
 		if id then return id, nil, " trinken (" .. (GetItemCountFn(id) or 0) .. " dabei)" end
 	end, "item", "player", function() return Vorrat.WasserZauber() end)
+	-- Magier: herbeigezaubertes Essen essen (links), neues herbeizaubern (rechts)
+	KlickKnopf(Vorrat.brot, function()
+		local id = Vorrat.BrotZiel()
+		if id then return id, nil, " essen (" .. (GetItemCountFn(id) or 0) .. " dabei)" end
+	end, "item", "player", function() return Vorrat.BrotZauber() end)
 	-- Verband: auf dich selbst
 	KlickKnopf(Vorrat.verband, function()
 		local id = Vorrat.VerbandZiel()
@@ -1482,6 +1487,7 @@ do
 		{ key = "set", q = 2, nr = 3, label = L["Armor kits"], frame = function() return Vorrat.set end },
 		{ key = "essen", q = 2, nr = 2, label = L["Food"], frame = function() return Vorrat.essen end },
 		{ key = "wasser", q = 2, nr = 2.5, label = L["Conjured water"], nurWasser = true, frame = function() return Vorrat.wasser end },
+		{ key = "brot", q = 2, nr = 2.7, label = L["Conjured food"], nurBrot = true, frame = function() return Vorrat.brot end },
 		{ key = "stein", q = 2, nr = 1, label = L["Weapon stone"], frame = function() return steinKnopf end },
 	}
 	for i, h in ipairs(Vorrat.heile) do
@@ -1941,7 +1947,8 @@ do
 			if (not sy.extra or sy.extra.spell) and not (sy.heil and not Vorrat.HeilID(sy.heil))
 				and not (sy.nurMana and not Vorrat.mitMana)
 				and not (sy.nurWind and not Vorrat.mitWind)
-				and not (sy.nurWasser and not Vorrat.WasserKennt()) then
+				and not (sy.nurWasser and not Vorrat.WasserKennt())
+				and not (sy.nurBrot and not Vorrat.BrotKennt()) then
 				tinsert(quad[sy.q], sy)
 			end
 		end
@@ -1975,6 +1982,7 @@ do
 			mdw = L["Mark of the Wild with the time left. Flashes when it is missing. A click casts it on you."],
 			ruestung = L["Your armor spell (Frost Armor, later Ice Armor or Mage Armor) with the time left. Flashes when it is missing. A click casts the best one you know."],
 			intelligenz = L["Arcane Intellect on you with the time left. Arcane Brilliance or Intellect from another mage counts too. Flashes when it is missing. A click casts it on you."],
+			brot = L["Conjured food: how much you carry, red border below 5. Left-click eats it, right-click conjures new food. Shows once you know Conjure Food."],
 			wasser = L["Conjured water: how much you carry, red border below 5. Left-click drinks it, right-click conjures new water. Shows once you know Conjure Water."],
 			leyline = L["Read Ley Line: arc while the regeneration runs, then the cooldown. A click casts it (not in combat)."],
 		}

@@ -10,6 +10,7 @@ ns.L = L
 local locale = GetLocale and GetLocale() or "enUS"
 
 -- English tooltips with paragraphs (10 Dec 2026); the key stays the plain text
+L["Conjured food: how much you carry, red border below 5. Left-click eats it, right-click conjures new food. Shows once you know Conjure Food."] = "Conjured food: how much you carry, red border below 5.\n\nLeft-click eats it, right-click conjures new food. Shows once you know Conjure Food."
 L["Arcane Intellect on you with the time left. Arcane Brilliance or Intellect from another mage counts too. Flashes when it is missing. A click casts it on you."] = "Arcane Intellect on you with the time left. Arcane Brilliance or Intellect from another mage counts too.\n\nFlashes when it is missing. A click casts it on you."
 L["Your armor spell (Frost Armor, later Ice Armor or Mage Armor) with the time left. Flashes when it is missing. A click casts the best one you know."] = "Your armor spell (Frost Armor, later Ice Armor or Mage Armor) with the time left.\n\nFlashes when it is missing. A click casts the best one you know."
 L["Conjured water: how much you carry, red border below 5. Left-click drinks it, right-click conjures new water. Shows once you know Conjure Water."] = "Conjured water: how much you carry, red border below 5.\n\nLeft-click drinks it, right-click conjures new water. Shows once you know Conjure Water."
@@ -364,6 +365,8 @@ if locale == "deDE" then
     L["Arcane Intellect"] = "Arkane Intelligenz"
     L["Arcane Intellect on you with the time left. Arcane Brilliance or Intellect from another mage counts too. Flashes when it is missing. A click casts it on you."] = "Arkane Intelligenz auf dir mit Restzeit. Arkane Brillanz oder Intelligenz von einem anderen Magier zählt auch.\n\nBlinkt, wenn sie fehlt. Klick wirkt sie auf dich."
     L["Conjured water"] = "Herbeigezaubertes Wasser"
+    L["Conjured food"] = "Herbeigezaubertes Essen"
+    L["Conjured food: how much you carry, red border below 5. Left-click eats it, right-click conjures new food. Shows once you know Conjure Food."] = "Herbeigezaubertes Essen: wie viel du dabeihast, roter Rand unter 5.\n\nLinksklick isst, Rechtsklick zaubert neues. Erscheint, sobald du Essen herbeizaubern kennst."
     L["Your armor spell (Frost Armor, later Ice Armor or Mage Armor) with the time left. Flashes when it is missing. A click casts the best one you know."] = "Dein Rüstungszauber (Frostrüstung, später Eis- oder Magierüstung) mit Restzeit.\n\nBlinkt, wenn er fehlt. Klick wirkt die beste, die du kennst."
     L["Conjured water: how much you carry, red border below 5. Left-click drinks it, right-click conjures new water. Shows once you know Conjure Water."] = "Herbeigezaubertes Wasser: wie viel du dabeihast, roter Rand unter 5.\n\nLinksklick trinkt, Rechtsklick zaubert neues. Erscheint, sobald du Wasser herbeizaubern kennst."
     L["Liquid in potions and bandage"] = "Flüssigkeit in Tränken und Verband"

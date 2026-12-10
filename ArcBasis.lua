@@ -359,7 +359,7 @@ end
 local SYMBOL_KEYS = { "icon", "segen", "siegel", "stein", "essen", "set", "werte", "heim",
 	"verband", "trank", "mana", "elune", "schlachtruf", "munition", "aspekt", "tier",
 	"blutrausch", "berserker", "eureka", "leyline", "mdw", "dornen", "wind", "reichweite", "heilber", "verjuengung",
-	"hlicht", "lblitz", "pheil", "erneuerung", "welle", "kwelle", "ruestung", "intelligenz", "wasser" }
+	"hlicht", "lblitz", "pheil", "erneuerung", "welle", "kwelle", "ruestung", "intelligenz", "wasser", "brot" }
 local function SymboleZurueck()
 	for _, k in ipairs(SYMBOL_KEYS) do db[k .. "X"], db[k .. "Y"] = nil, nil end
 end

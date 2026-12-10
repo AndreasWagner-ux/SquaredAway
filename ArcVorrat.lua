@@ -747,76 +747,97 @@ do
 		return usable and true or false
 	end
 
-	-- Mage: conjured water (Andreas, 10 Dec 2026). Quadrant 2 right after the food.
-	-- Shows how much you carry (red border below 5); left-click drinks the best one,
-	-- right-click conjures new water. Only once Conjure Water is known. In its own block:
-	-- Arc.lua is close to Lua's limit of 200 local variables.
+	-- Mage: conjured water and conjured food (Andreas, 10 Dec 2026). Quadrant 2 right after
+	-- the food: water, then conjured food. Each shows how much you carry (red border below 5);
+	-- left-click uses the best one, right-click conjures new. Only once the spell is known.
+	-- One builder for both icons: Vorrat.Wasser... / Vorrat.Brot... and Vorrat.wasser / Vorrat.brot.
 	do
-		-- best first: Crystal, Sparkling, Mineral, Spring, Purified, Fresh, Conjured Water
-		local WASSER = { 8079, 8078, 8077, 3772, 2136, 2288, 5350 }
-		local ZAUBER = { 10140, 10139, 10138, 6127, 5506, 5505, 5504 }
 		local MINDEST = 5
-		local istWasser = {}
-		for _, id in ipairs(WASSER) do istWasser[id] = true end
-		-- other clients or new waters: conjured + water in the name
-		local function WasserName(id)
-			if istWasser[id] ~= nil then return istWasser[id] end
-			local fn = (C_Item and C_Item.GetItemNameByID) or GetItemInfo
-			local ok, name = pcall(fn, id)
-			if not ok or type(name) ~= "string" or Geheim(name) then return false end
-			local l = name:lower()
-			local ja = (l:find("herbeigezaubert", 1, true) or l:find("conjured", 1, true))
-				and (l:find("wasser", 1, true) or l:find("water", 1, true)) and true or false
-			istWasser[id] = ja
-			return ja
-		end
-		function Vorrat.WasserZauber()
-			for _, id in ipairs(ZAUBER) do
-				if (IsPlayerSpell and IsPlayerSpell(id)) or (IsSpellKnown and IsSpellKnown(id)) then return id end
+		local function Herbei(c)
+			local ist = {}
+			for _, id in ipairs(c.items) do ist[id] = true end
+			-- other clients or new items: "conjured" in the name, and water or not water
+			local function Passt(id)
+				if ist[id] ~= nil then return ist[id] end
+				local fn = (C_Item and C_Item.GetItemNameByID) or GetItemInfo
+				local ok, name = pcall(fn, id)
+				if not ok or type(name) ~= "string" or Geheim(name) then return false end
+				local l = name:lower()
+				local herbei = l:find("herbeigezaubert", 1, true) or l:find("conjured", 1, true)
+				local wasser = l:find("wasser", 1, true) or l:find("water", 1, true)
+				local ja = herbei and ((c.wasser and wasser) or (not c.wasser and not wasser)) and true or false
+				-- conjured food is food or drink (class 0, subclass 5), not a mana gem
+				if ja and not c.wasser and GetItemInfoInstantFn then
+					local _, _, _, _, _, klasse, unter = GetItemInfoInstantFn(id)
+					ja = klasse == 0 and unter == 5
+				end
+				ist[id] = ja
+				return ja
 			end
-		end
-		function Vorrat.WasserKennt() return Vorrat.WasserZauber() ~= nil end
-		-- best water you can drink, and how many conjured waters you carry in all
-		function Vorrat.WasserZiel()
-			local best, rang, alle = nil, 99, 0
-			for id in pairs(TaschenIDs()) do
-				if WasserName(id) then
-					alle = alle + (GetItemCountFn(id) or 0)
-					local r = 50
-					for i, w in ipairs(WASSER) do if w == id then r = i end end
-					if Benutzbar(id) and r < rang then best, rang = id, r end
+			local function Zauber()
+				for _, id in ipairs(c.zauber) do
+					if (IsPlayerSpell and IsPlayerSpell(id)) or (IsSpellKnown and IsSpellKnown(id)) then return id end
 				end
 			end
-			return best, alle
-		end
-		local k = Symbol("SquaredAwayArcWasserSymbol", "wasserX", "wasserY", function()
-			GameTooltip:ClearLines()
-			local id, alle = Vorrat.WasserZiel()
-			if id then
-				pcall(GameTooltip.SetItemByID, GameTooltip, id)
-			else
-				GameTooltip:AddLine("Herbeigezaubertes Wasser", 1, 1, 1)
+			local function Kennt() return Zauber() ~= nil end
+			-- best one you can use, and how many of them you carry in all
+			local function Ziel()
+				local best, rang, alle = nil, 99, 0
+				for id in pairs(TaschenIDs()) do
+					if Passt(id) then
+						alle = alle + (GetItemCountFn(id) or 0)
+						local r = 50
+						for i, w in ipairs(c.items) do if w == id then r = i end end
+						if Benutzbar(id) and r < rang then best, rang = id, r end
+					end
+				end
+				return best, alle
 			end
-			GameTooltip:AddLine("Du hast " .. alle .. " dabei.", alle >= MINDEST and 0.4 or 1, alle >= MINDEST and 0.85 or 0.3, alle >= MINDEST and 0.4 or 0.3)
-			GameTooltip:AddLine("Linksklick: trinken, Rechtsklick: neues herbeizaubern.", 0.6, 0.6, 0.6)
-		end)
-		k:Hide()
-		Vorrat.wasser = k
-		function Vorrat.WasserZeichnen()
-			if not Vorrat.WasserKennt() then k:Hide(); return end
-			k:Show()
-			local id, alle = Vorrat.WasserZiel()
-			local zauber = Vorrat.WasserZauber()
-			local bild = (id and GetItemIconFn and GetItemIconFn(id))
-				or (C_Spell and C_Spell.GetSpellTexture and zauber and C_Spell.GetSpellTexture(zauber))
-				or "Interface\\Icons\\INV_Drink_06"
-			k.bild:SetTexture(bild)
-			k.bild:SetDesaturated(id == nil)
-			k:SetAlpha(id and 1 or 0.7)
-			RandFarbe(k, alle >= MINDEST)
-			k.text:SetText(tostring(alle))
-			if alle >= MINDEST then k.text:SetTextColor(1, 1, 1) else k.text:SetTextColor(0.89, 0.29, 0.29) end
+			local k = Symbol(c.name, c.key .. "X", c.key .. "Y", function()
+				GameTooltip:ClearLines()
+				local id, alle = Ziel()
+				if id then
+					pcall(GameTooltip.SetItemByID, GameTooltip, id)
+				else
+					GameTooltip:AddLine(c.titel, 1, 1, 1)
+				end
+				GameTooltip:AddLine("Du hast " .. alle .. " dabei.", alle >= MINDEST and 0.4 or 1, alle >= MINDEST and 0.85 or 0.3, alle >= MINDEST and 0.4 or 0.3)
+				GameTooltip:AddLine(c.klick, 0.6, 0.6, 0.6)
+			end)
+			k:Hide()
+			local function Zeichnen()
+				if not Kennt() then k:Hide(); return end
+				k:Show()
+				local id, alle = Ziel()
+				local zauber = Zauber()
+				local bild = (id and GetItemIconFn and GetItemIconFn(id))
+					or (C_Spell and C_Spell.GetSpellTexture and zauber and C_Spell.GetSpellTexture(zauber))
+					or c.bild
+				k.bild:SetTexture(bild)
+				k.bild:SetDesaturated(id == nil)
+				k:SetAlpha(id and 1 or 0.7)
+				RandFarbe(k, alle >= MINDEST)
+				k.text:SetText(tostring(alle))
+				if alle >= MINDEST then k.text:SetTextColor(1, 1, 1) else k.text:SetTextColor(0.89, 0.29, 0.29) end
+			end
+			return k, Zauber, Kennt, Ziel, Zeichnen
 		end
+		-- best first: Crystal, Sparkling, Mineral, Spring, Purified, Fresh, Conjured Water
+		Vorrat.wasser, Vorrat.WasserZauber, Vorrat.WasserKennt, Vorrat.WasserZiel, Vorrat.WasserZeichnen = Herbei({
+			key = "wasser", name = "SquaredAwayArcWasserSymbol", wasser = true,
+			items = { 8079, 8078, 8077, 3772, 2136, 2288, 5350 },
+			zauber = { 10140, 10139, 10138, 6127, 5506, 5505, 5504 },
+			titel = "Herbeigezaubertes Wasser", bild = "Interface\\Icons\\INV_Drink_06",
+			klick = "Linksklick: trinken, Rechtsklick: neues herbeizaubern.",
+		})
+		-- best first: Sweet Roll, Sourdough, Pumpernickel, Rye, Bread, Muffin
+		Vorrat.brot, Vorrat.BrotZauber, Vorrat.BrotKennt, Vorrat.BrotZiel, Vorrat.BrotZeichnen = Herbei({
+			key = "brot", name = "SquaredAwayArcBrotSymbol", wasser = false,
+			items = { 8076, 8075, 1487, 1114, 1113, 5349 },
+			zauber = { 10145, 10144, 6129, 990, 597, 587 },
+			titel = "Herbeigezaubertes Essen", bild = "Interface\\Icons\\INV_Misc_Food_09",
+			klick = "Linksklick: essen, Rechtsklick: neues herbeizaubern.",
+		})
 	end
 
 	-- best bandage you can use: id, heal, count; second value: any bandage carried
@@ -1282,11 +1303,15 @@ do
 	-- quadrant 4: bandage, healing potion (fixed slots for every class)
 	function Vorrat.Layout(r)
 		SymbolPlatz(essen, "essen", 2, 2, r)
-		-- mage: conjured water right after the food, the others one slot further
+		-- mage: conjured water, then conjured food right after the food; the others move on
 		local w = 0
 		if Vorrat.WasserKennt() and not Aus("wasser") then
-			SymbolPlatz(Vorrat.wasser, "wasser", 2, 3, r)
-			w = 1
+			SymbolPlatz(Vorrat.wasser, "wasser", 2, 3 + w, r)
+			w = w + 1
+		end
+		if Vorrat.BrotKennt() and not Aus("brot") then
+			SymbolPlatz(Vorrat.brot, "brot", 2, 3 + w, r)
+			w = w + 1
 		end
 		SymbolPlatz(set, "set", 2, 3 + w, r)
 		SymbolPlatz(werteK, "werte", 2, 4 + w, r)
@@ -1450,7 +1475,9 @@ do
 
 		-- Magier: herbeigezaubertes Wasser (Q2 nach dem Essen); Layout, wenn es dazukommt
 		Vorrat.WasserZeichnen()
-		local mitWasser = Vorrat.WasserKennt()
+		Vorrat.BrotZeichnen()
+		-- one number for both: water known, food known
+		local mitWasser = (Vorrat.WasserKennt() and 1 or 0) + (Vorrat.BrotKennt() and 2 or 0)
 		if mitWasser ~= Vorrat.wasserLayout and not ImKampf() then
 			Vorrat.wasserLayout = mitWasser
 			if Layout then Layout() end
