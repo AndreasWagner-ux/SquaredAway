@@ -370,7 +370,8 @@ do
 		local best, bestWert
 		for id in pairs(TaschenIDs()) do
 			local _, _, _, _, _, classID, subID = GetItemInfoInstantFn(id)
-			if classID == 0 and subID == 5 and not IstGetraenk(id) then
+			-- conjured food has its own icon (mage, 10 Dec 2026): not here
+			if classID == 0 and subID == 5 and not IstGetraenk(id) and not Vorrat.IstHerbeiEssen(id) then
 				local minL = (ITEMS[id] and ITEMS[id].lvl)
 					or select(5, (C_Item and C_Item.GetItemInfo or GetItemInfo)(id)) or 0
 				if minL <= stufe then
@@ -379,7 +380,8 @@ do
 				end
 			end
 		end
-		if not best and db and db.letztesEssen and (GetItemCountFn(db.letztesEssen) or 0) > 0 then
+		if not best and db and db.letztesEssen and (GetItemCountFn(db.letztesEssen) or 0) > 0
+			and not Vorrat.IstHerbeiEssen(db.letztesEssen) then
 			best = db.letztesEssen
 		end
 		return best
@@ -397,8 +399,8 @@ do
 				if sid and sid == spellID then
 					vorherBuffs = {}
 					for k in pairs(letzteBuffs) do vorherBuffs[k] = true end
-					if subID == 5 and IstGetraenk(id) then
-						-- a drink: not food, nothing to remember
+					if subID == 5 and (IstGetraenk(id) or Vorrat.IstHerbeiEssen(id)) then
+						-- a drink or conjured food (its own icon): nothing to remember
 					elseif subID == 5 then
 						db.letztesEssen = id
 						gegessenUm = GetTime()
@@ -820,7 +822,7 @@ do
 				k.text:SetText(tostring(alle))
 				if alle >= MINDEST then k.text:SetTextColor(1, 1, 1) else k.text:SetTextColor(0.89, 0.29, 0.29) end
 			end
-			return k, Zauber, Kennt, Ziel, Zeichnen
+			return k, Zauber, Kennt, Ziel, Zeichnen, Passt
 		end
 		-- best first: Crystal, Sparkling, Mineral, Spring, Purified, Fresh, Conjured Water
 		Vorrat.wasser, Vorrat.WasserZauber, Vorrat.WasserKennt, Vorrat.WasserZiel, Vorrat.WasserZeichnen = Herbei({
@@ -831,7 +833,8 @@ do
 			klick = "Linksklick: trinken, Rechtsklick: neues herbeizaubern.",
 		})
 		-- best first: Sweet Roll, Sourdough, Pumpernickel, Rye, Bread, Muffin
-		Vorrat.brot, Vorrat.BrotZauber, Vorrat.BrotKennt, Vorrat.BrotZiel, Vorrat.BrotZeichnen = Herbei({
+		-- Vorrat.IstHerbeiEssen: the food icon leaves conjured food to its own icon (10 Dec 2026)
+		Vorrat.brot, Vorrat.BrotZauber, Vorrat.BrotKennt, Vorrat.BrotZiel, Vorrat.BrotZeichnen, Vorrat.IstHerbeiEssen = Herbei({
 			key = "brot", name = "SquaredAwayArcBrotSymbol", wasser = false,
 			items = { 8076, 8075, 1487, 1114, 1113, 5349 },
 			zauber = { 10145, 10144, 6129, 990, 597, 587 },
@@ -1381,7 +1384,9 @@ do
 	-- otherwise the best food in your bags
 	function Vorrat.EssenZiel()
 		-- a drink kept by mistake as the last food is forgotten
-		if db and db.letztesEssen and Vorrat.IstGetraenk(db.letztesEssen) then db.letztesEssen = nil end
+		if db and db.letztesEssen and (Vorrat.IstGetraenk(db.letztesEssen) or Vorrat.IstHerbeiEssen(db.letztesEssen)) then
+			db.letztesEssen = nil
+		end
 		if db and db.letztesEssen and (GetItemCountFn(db.letztesEssen) or 0) > 0 then
 			return db.letztesEssen
 		end
