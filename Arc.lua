@@ -1762,16 +1762,39 @@ ev:SetScript("OnEvent", function(self, event, a1, a2, a3)
 		local GEMEINSAM = { essenBuffs = true, essenBuffsV = true, wertBuffs = true, wertZauber = true,
 			extraDauer = true, extraBuff = true, steinEnchants = true, siegelDauern = true, minimapWinkel = true }
 		C.arc = C.arc or {}
+		-- what a character remembers of its own (Andreas, 10 Dec 2026): never taken over from
+		-- the old shared settings, or a new character "last ate" another one's Westfall Stew
+		local ERINNERUNG = { letztesEssen = true, letzteWerte = true, letztesSiegel = true,
+			letzteAura = true, letzterSegen = true, letzterAspekt = true }
 		if not C.arcV then
 			-- first login after the change: start with the old shared settings
 			for k, v in pairs(SquaredAwayDB.arc) do
-				if not GEMEINSAM[k] and C.arc[k] == nil then C.arc[k] = ns.Kopie(v) end
+				if not GEMEINSAM[k] and not ERINNERUNG[k] and C.arc[k] == nil then C.arc[k] = ns.Kopie(v) end
 			end
 			-- the minimap button is one setting for the whole account now
 			if SquaredAwayDB.minimapHidden == nil and SquaredAwayDB.arc.minimapAus then
 				SquaredAwayDB.minimapHidden = true
 			end
 			C.arcV = 1
+		end
+		-- once per character (0.4.4): drop memories that were copied from the old shared
+		-- settings (same value as there). The old shared values stay, so every character can
+		-- still tell what it inherited; nothing reads them any more (these keys are per character).
+		if C.arcV < 2 then
+			for k in pairs(ERINNERUNG) do
+				local konto, eigen = SquaredAwayDB.arc[k], C.arc[k]
+				if konto ~= nil and eigen ~= nil then
+					if type(konto) == "table" and type(eigen) == "table" then
+						for id, wert in pairs(eigen) do
+							if konto[id] == wert then eigen[id] = nil end
+						end
+						if next(eigen) == nil then C.arc[k] = nil end
+					elseif konto == eigen then
+						C.arc[k] = nil
+					end
+				end
+			end
+			C.arcV = 2
 		end
 		db = ns.Geteilt(SquaredAwayDB.arc, C.arc, GEMEINSAM)
 		Arc.SetzeDB(db)
