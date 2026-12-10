@@ -27,7 +27,7 @@ The icons sit on fixed places around the arcs, the same for every class. Slot 1 
 |---|---|
 | Lower left (from 7 o'clock up) | Class icons in arc order (hunter: ammo, aspect, pet; paladin: seal, aura, blessing; warrior: Battle Shout; druid: Mark of the Wild, Thorns), then your race ability (Elune's Light, Blood Fury, Berserking, Eureka!, Read Leyline) |
 | Upper left (from 9 o'clock up) | Weapon, food, armor kits, stat buffs, hearthstone |
-| Lower right (from 5 o'clock up) | Bandage, healing potion, mana potion (classes with mana), windstone (Skyborne) |
+| Lower right (from 5 o'clock up) | Bandage, healing potion, mana potion (classes with mana), heals (druid: Healing Touch, Rejuvenation; paladin: Holy Light, Flash of Light; priest: Heal, Renew; shaman: Healing Wave, Lesser Healing Wave), windstone (Skyborne) always last. No empty slots here: what your character does not have (or what you switch off) gives up its place |
 
 All icons line up on an invisible ring just outside the arcs, so the gaps are even.
 
@@ -37,10 +37,21 @@ All icons line up on an invisible ring just outside the arcs, so the gaps are ev
 - **Weapon:** shows your sharpening stone or weightstone with minutes left, and your weapon skill (yellow while it rises, green when it is at the maximum).
 - **Bandage and healing potion:** always shown. Grey with a red border when you have none. After use a red number counts down "Recently Bandaged" or the potion cooldown, also in combat.
 - **Mana potion:** always shown for classes with mana, like the healing potion (grey with a red border without one).
+- **Heals:** shown once learned. A click casts the highest rank you know on you; Rejuvenation and Renew show their time left on you. Grey when you lack the mana.
 - **Windstone (Skyborne):** restores health and mana, usable only in Skywall. Shows how many you carry and its own cooldown; grey outside Skywall.
 - **Stat weights per class:** food, scrolls and elixirs are ranked by what your class needs. The stat buff icon checks four stats per class. Buffs from other players count too (Fortitude, Divine Spirit, Arcane Intellect).
 - **In combat:** icons turn grey but stay clickable, and timers keep counting.
 - **Move a single icon:** shift + drag. `/sqa bogen symbol` puts all icons back.
+- **Arc tooltips:** point at an arc for what it shows and its state (time left, active or missing). An idle arc stays as a faint grey line.
+- **Range dot:** with an enemy as target, a small dot below your character: green when a ranged pull works (Charge, Shoot, Throw, Auto Shot or a spell), red when not. Below it the ability that works, or too close / too far. Switch in the settings.
+
+## At a vendor
+
+Squared Away sells your grey junk and repairs your gear by itself (repair first). A line in the chat says what it brought or cost. Two switches in the settings, per character. Fieldkit can do the same: each job is done only once, by the addon whose switch is on.
+
+## Skyborne leyline arrow
+
+A round arrow with your racial's icon to the nearest leyline (High Order) or elemental convergence (Windshaper), recently seen ones first, with the distance and when it was last seen. It hides while your long buff (Attuned or Charged) has more than 10 minutes left. Right-click skips a spot for 10 minutes, shift + right-click marks it as not there, shift + drag moves the arrow. Needs the addon Skyborne Leyline & Convergence Marker, enabled for this character; the switch can only be turned on then.
 
 ## Reminders in the middle of the screen
 
@@ -100,6 +111,7 @@ Squared Away starts with a list of item IDs from ForeverDB.net (food, armor kits
 
 - `/sqa` settings, `/sqa info` info window, `/sqa shop` shopping list, `/sqa help` all commands.
 - `/sqa bogen` (or `/sqa arc`) with `ziehen` (move), `groesse` (size), `hoch`/`runter`/`links`/`rechts`, `deckkraft` (opacity), `warnung`, `symbol` (icons back to their places), `fertigkeit` (what the game reports for your weapon skill), `reset`. `/sqa bogen hilfe` lists them.
+- `/sqa ley reset` brings back all leyline spots marked as not there.
 
 Squared Away prints nothing at login.
 
@@ -116,6 +128,8 @@ Found a bug or have an idea? Please open an [issue](https://github.com/AndreasWa
 ## Credits
 
 Item data from [ForeverDB.net](https://foreverdb.net). The item ID lists in `ItemData.lua` are generated with `tools/build_data.py` from the ForeverDB API. ForeverDB is not affiliated with Blizzard Entertainment.
+
+The Skyborne leyline arrow needs the addon [Skyborne Leyline & Convergence Marker](https://www.curseforge.com/wow/addons/sllcm) by tr0tsky and uses its locations and "last seen" sightings. Squared Away adds only the arrow.
 
 ## License
 

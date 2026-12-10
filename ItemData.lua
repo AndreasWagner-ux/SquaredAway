@@ -116,12 +116,14 @@ ns.ITEMS = {
     [5997] = { kind = "scroll", sub = "elixir", stats = { armor = 50 }, lvl = 1, ilvl = 5, spell = 673 }, -- Elixir of Minor Defense
     [2454] = { kind = "scroll", sub = "elixir", stats = { strength = 4 }, lvl = 1, ilvl = 5, spell = 2367 }, -- Elixir of Minor Strength
     [3013] = { kind = "scroll", sub = "scroll", stats = { armor = 60 }, lvl = 1, ilvl = 10, spell = 8091 }, -- Scroll of Protection
+    [1181] = { kind = "scroll", sub = "scroll", stats = { spirit = 3 }, lvl = 1, ilvl = 10, spell = 8112 }, -- Scroll of Spirit
     [2458] = { kind = "scroll", sub = "elixir", stats = { stamina = 3 }, lvl = 2, ilvl = 12, spell = 2378 }, -- Elixir of Minor Fortitude
     [955] = { kind = "scroll", sub = "scroll", stats = { intellect = 4 }, lvl = 5, ilvl = 15, spell = 8096 }, -- Scroll of Intellect
     [1180] = { kind = "scroll", sub = "scroll", stats = { stamina = 4 }, lvl = 5, ilvl = 15, spell = 8099 }, -- Scroll of Stamina
     [3383] = { kind = "scroll", sub = "elixir", stats = { intellect = 3 }, lvl = 10, ilvl = 20, spell = 3166 }, -- Elixir of Wisdom
     [954] = { kind = "scroll", sub = "scroll", stats = { strength = 5 }, lvl = 10, ilvl = 20, spell = 8118 }, -- Scroll of Strength
     [1478] = { kind = "scroll", sub = "scroll", stats = { armor = 120 }, lvl = 15, ilvl = 25, spell = 8094 }, -- Scroll of Protection II
+    [1712] = { kind = "scroll", sub = "scroll", stats = { spirit = 7 }, lvl = 15, ilvl = 25, spell = 8113 }, -- Scroll of Spirit II
     [3389] = { kind = "scroll", sub = "elixir", stats = { armor = 150 }, lvl = 16, ilvl = 26, spell = 3220 }, -- Elixir of Lesser Defense
     [3391] = { kind = "scroll", sub = "elixir", stats = { strength = 8 }, lvl = 20, ilvl = 30, spell = 3164 }, -- Elixir of Ogre Strength
     [2290] = { kind = "scroll", sub = "scroll", stats = { intellect = 8 }, lvl = 20, ilvl = 30, spell = 8097 }, -- Scroll of Intellect II
@@ -131,6 +133,7 @@ ns.ITEMS = {
     [2289] = { kind = "scroll", sub = "scroll", stats = { strength = 9 }, lvl = 25, ilvl = 35, spell = 8119 }, -- Scroll of Strength II
     [8951] = { kind = "scroll", sub = "elixir", stats = { armor = 250 }, lvl = 29, ilvl = 39, spell = 11349 }, -- Elixir of Defense
     [4421] = { kind = "scroll", sub = "scroll", stats = { armor = 180 }, lvl = 30, ilvl = 40, spell = 8095 }, -- Scroll of Protection III
+    [4424] = { kind = "scroll", sub = "scroll", stats = { spirit = 11 }, lvl = 30, ilvl = 40, spell = 8114 }, -- Scroll of Spirit III
     [4419] = { kind = "scroll", sub = "scroll", stats = { intellect = 12 }, lvl = 35, ilvl = 45, spell = 8098 }, -- Scroll of Intellect III
     [4422] = { kind = "scroll", sub = "scroll", stats = { stamina = 12 }, lvl = 35, ilvl = 45, spell = 8101 }, -- Scroll of Stamina III
     [9179] = { kind = "scroll", sub = "elixir", stats = { intellect = 25 }, lvl = 37, ilvl = 47, spell = 11396 }, -- Elixir of Greater Intellect
@@ -142,6 +145,7 @@ ns.ITEMS = {
     [250354] = { kind = "scroll", sub = "elixir", stats = { intellect = 10 }, lvl = 45, ilvl = 45, spell = 1250989 }, -- Elixir of Intellect
     [250349] = { kind = "scroll", sub = "elixir", stats = { strength = 10 }, lvl = 45, ilvl = 45, spell = 1250984 }, -- Elixir of Strength
     [10305] = { kind = "scroll", sub = "scroll", stats = { armor = 240 }, lvl = 45, ilvl = 55, spell = 12175 }, -- Scroll of Protection IV
+    [10306] = { kind = "scroll", sub = "scroll", stats = { spirit = 15 }, lvl = 45, ilvl = 55, spell = 12177 }, -- Scroll of Spirit IV
     [9206] = { kind = "scroll", sub = "elixir", stats = { strength = 25 }, lvl = 48, ilvl = 48, spell = 11405 }, -- Elixir of Greater Strength
     [10308] = { kind = "scroll", sub = "scroll", stats = { intellect = 16 }, lvl = 50, ilvl = 60, spell = 12176 }, -- Scroll of Intellect IV
     [10307] = { kind = "scroll", sub = "scroll", stats = { stamina = 16 }, lvl = 50, ilvl = 60, spell = 12178 }, -- Scroll of Stamina IV

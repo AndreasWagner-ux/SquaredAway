@@ -622,6 +622,7 @@ end
 local AMMO_SLOT = INVSLOT_AMMO or 0
 local RANGED_SLOT = INVSLOT_RANGED or 18
 local merchantOpen = false
+
 local ammoOffer -- best ammo the open vendor sells, see ScanMerchantAmmo
 local buying = false
 
@@ -858,6 +859,64 @@ end
 local function MoneyText(copper)
     if GetCoinTextureString then return GetCoinTextureString(copper) end
     return string.format("%dg %ds %dc", copper / 10000, (copper / 100) % 100, copper % 100)
+end
+
+-- At a vendor: sell the grey junk and repair by themselves (Andreas, 8 Dec 2026).
+-- Two switches in the arc settings, per character (junkAus, reparierAus).
+local function AutoVendor()
+    local kc = ns.KontoUndChar()
+    -- Fieldkit can do the same: each job is done by the first addon whose switch is on
+    local now = GetTime()
+    local doRepair = not kc.reparierAus and not (AutoRepairStamp and now - AutoRepairStamp < 2)
+    local doJunk = not kc.junkAus and not (AutoJunkStamp and now - AutoJunkStamp < 2)
+    if doRepair then AutoRepairStamp = now end
+    if doJunk then AutoJunkStamp = now end
+    -- repair first, so the money for it is there before anything else is bought
+    if doRepair and CanMerchantRepair and CanMerchantRepair() and GetRepairAllCost then
+        local cost, can = GetRepairAllCost()
+        if can and cost and cost > 0 then
+            if GetMoney() >= cost then
+                RepairAllItems(false)
+                Print("Ausrüstung repariert für " .. MoneyText(cost) .. ".")
+            else
+                Print("Zu wenig Gold zum Reparieren (" .. MoneyText(cost) .. ").")
+            end
+        end
+    end
+    if not doJunk then return end
+    local C = C_Container
+    if not C or not C.GetContainerNumSlots then return end
+    local list, total = {}, 0
+    for bag = 0, 4 do
+        for slot = 1, C.GetContainerNumSlots(bag) or 0 do
+            local info = C.GetContainerItemInfo(bag, slot)
+            if info and info.quality == 0 and not info.hasNoValue and not info.isLocked then
+                local GII = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+                local price = GII and select(11, GII(info.itemID)) or 0
+                if price > 0 then
+                    list[#list + 1] = { bag, slot }
+                    total = total + price * (info.stackCount or 1)
+                end
+            end
+        end
+    end
+    if #list == 0 then return end
+    -- a few per moment, so the server takes every one
+    local i = 0
+    local function Next()
+        if not merchantOpen then return end
+        for _ = 1, 6 do
+            i = i + 1
+            local e = list[i]
+            if not e then
+                Print("Plunder verkauft für " .. MoneyText(total) .. ".")
+                return
+            end
+            C.UseContainerItem(e[1], e[2])
+        end
+        C_Timer.After(0.2, Next)
+    end
+    Next()
 end
 
 local BuyAmmo
@@ -3441,6 +3500,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
 
     elseif event == "MERCHANT_SHOW" then
         merchantOpen = true
+        AutoVendor()
         ScanMerchant()
         ScanMerchantAmmo()
         QueueUpdate()
@@ -3521,6 +3581,12 @@ SlashCmdList.SQUAREDAWAY = function(msg)
     -- /sqa arc ... (German: /sqa bogen ...): the arcs, see Arc.lua
     local first, rest = (msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
     first = (first or ""):lower()
+    -- /sqa ley: what the game reports here about leylines (Skyborne leyline arrow, Ley.lua)
+    if first == "ley" and ns.Ley then
+        local sub = (rest or ""):lower()
+        if sub == "reset" then ns.Ley.Reset() elseif sub == "probe" or sub == "test" then ns.Ley.Probe() else ns.Ley.Debug() end
+        return
+    end
     if first == "arc" or first == "bogen" then
         if ns.ArcCommand then
             ns.ArcCommand(rest)
