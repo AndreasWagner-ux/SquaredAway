@@ -1857,6 +1857,13 @@ do
 	KSchalter(kHinweis, L["Liquid in potions and bandage"],
 		function() return db and not db.fluessigAus end,
 		function(an) db.fluessigAus = (not an) or nil end, L["While the cooldown runs, the healing potion, mana potion and bandage icons fill up with liquid (red, blue, linen) from the bottom, with the seconds left on it. When it is full, the icon glints once. The windstone gets wind instead, which calms down. In the lower left, race abilities fill up the same way in their arc colour, buffs drain at the very end, and the hunter's pet and quiver show their level."])
+	-- 13 Dec 2026 (Andreas): potions, elixirs and flasks in the action bars fill up too
+	KSchalter(kHinweis, L["Liquid in action bar potions"],
+		function() return not (SquaredAwayDB and SquaredAwayDB.leisteFluessigAus) end,
+		function(an)
+			SquaredAwayDB.leisteFluessigAus = (not an) or nil
+			if ns.LeisteFluessig then ns.LeisteFluessig.Aktualisieren() end
+		end, L["Potions, elixirs and flasks in your action bars fill up with liquid in their own colour while their cooldown runs. When it is full, the icon glints once."])
 	-- the hunter uses the minimap button from Core.lua (arrow or rifle icon)
 	KSchalter(kHinweis, L["Minimap button"],
 		function()

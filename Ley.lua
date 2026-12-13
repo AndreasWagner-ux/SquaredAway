@@ -6,7 +6,8 @@
 -- the arrow reads its locations (SLLCM_Data, minus the ones it retired), its self-found and shared
 -- lists and its "last seen" stamps (SkyborneMarkerDB). It adds nothing to them.
 -- Leylines come and go at fixed spots (no addon can see which are up), so: recently seen ones first,
--- an empty one is skipped for 30 minutes, and the arrow stays out of the way while the long buff runs.
+-- an empty one is skipped for 30 minutes, and so is one you just used. The arrow stays on while the
+-- long buff runs (13 Dec 2026: it can be charged again at any time).
 -- Shift + drag moves the arrow, right-click skips the leyline for ten minutes.
 -- License: GPL-3.0-or-later
 
@@ -26,7 +27,6 @@ local RETIRED = 30   -- yards: a point the marker addon retired as a bad report
 local REACHED = 12   -- yards: you are there
 local SKIP = 600     -- seconds a skipped leyline stays skipped
 local RECENT = 3600  -- seconds: seen this lately by anyone counts as "recently seen"
-local QUIET = 600    -- seconds: with more than this left on the long buff the arrow stays out of the way
 local LEVELS = 2     -- a zone whose lowest level is more than this above yours is left out
 local GROUP = 200    -- yards: "more nearby" in the tooltip
 local MARKER = "SkyborneLeyLineConvergenceMarker"
@@ -362,12 +362,11 @@ Update = function()
     if not pc then arrow:Hide(); dist:SetText(""); label:SetText(""); return end
     local now = GetTime()
     if now - nodesAt > 60 then BuildNodes() end
-    -- while the long buff has more than QUIET left: out of the way (the arc shows the buff)
+    -- 13 Dec 2026 (Andreas): the arrow stays on while the long buff runs too, because it can be
+    -- charged again at any time (also at three quarters); the label shows how long it still lasts
     local left = LongBuff()
-    local quiet = left and left > QUIET
-    frame:SetAlpha(quiet and 0 or 1)
-    frame:EnableMouse(not quiet)
-    if quiet then return end
+    frame:SetAlpha(1)
+    frame:EnableMouse(true)
     if now >= nextPick or not target then
         nextPick = now + 2
         target = Pick(pc, px, py, map)
@@ -437,6 +436,9 @@ ev:SetScript("OnEvent", function(_, event, unit, _, spellID)
         local map, x, y = PlayerMapPos()
         local cast, castAt, tries = target, GetServerTime(), 0
         local function Found()
+            -- 13 Dec 2026: the node just used is skipped for 30 minutes, so the arrow (always on now)
+            -- points on to the next one instead of "here"
+            if cast then skipped[PKey(cast)] = GetTime() + 1800 end
             target, nextPick = nil, 0
         end
         local function Empty()

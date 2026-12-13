@@ -58,7 +58,11 @@ Squared Away sells your grey junk and repairs your gear by itself (repair first)
 
 ## Skyborne leyline arrow
 
-A round arrow with your racial's icon to the nearest leyline (High Order) or elemental convergence (Windshaper), recently seen ones first, with the distance and when it was last seen. It hides while your long buff (Attuned or Charged) has more than 10 minutes left. Right-click skips a spot for 10 minutes, shift + right-click marks it as not there, shift + drag moves the arrow. Needs the addon Skyborne Leyline & Convergence Marker, enabled for this character; the switch can only be turned on then.
+A round arrow with your racial's icon to the nearest leyline (High Order) or elemental convergence (Windshaper), recently seen ones first, with the distance and when it was last seen. It stays on while your long buff (Attuned or Charged) runs, because you can charge it again at any time; the time left shows below it, and the leyline you just used is skipped for 30 minutes. Right-click skips a spot for 10 minutes, shift + right-click marks it as not there, shift + drag moves the arrow. Needs the addon Skyborne Leyline & Convergence Marker, enabled for this character; the switch can only be turned on then.
+
+## Potions in your action bars
+
+Potions, elixirs and flasks in any Blizzard action bar fill up with liquid while their cooldown runs, in the colour of the potion itself, with a glint when they are ready. The colours come from the icons of all potions, elixirs and flasks in WoW Forever (item list from ForeverDB.net, https://foreverdb.net). Switch in the settings under Hints: "Liquid in action bar potions".
 
 ## Reminders in the middle of the screen
 

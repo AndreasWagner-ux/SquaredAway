@@ -388,6 +388,19 @@ end
 
 function Obj:IstAktiv() return self.aktiv end
 
+-- New colour for an existing liquid (13 Dec 2026: action bar slots can get another potion)
+function Obj:Farbe(farbe)
+	if not farbe or farbe == self.farbe then return end
+	self.farbe = farbe
+	self.fuell:SetVertexColor(farbe[1], farbe[2], farbe[3])
+	self.tiefe:SetVertexColor(farbe[1] * 0.2, farbe[2] * 0.2, farbe[3] * 0.25)
+	self.hinten:SetVertexColor(Hell(farbe, 0.25))
+	self.koerper:SetVertexColor(farbe[1], farbe[2], farbe[3])
+	self.kamm:SetVertexColor(Hell(farbe, 0.4))
+	for _, bl in ipairs(self.blasen) do bl.t:SetVertexColor(Hell(farbe, 0.5)) end
+	self.blitz:SetVertexColor(Hell(farbe, 0.6))
+end
+
 ---------------------------------------------------------------------------
 -- Wind for the windstone (Andreas, 10 Dec 2026): liquid would look odd there.
 -- While the cooldown runs, pale wind streaks blow over the darkened icon from
