@@ -1,0 +1,44 @@
+# Makes a release by itself when the version in SquaredAway.toc changes on main.
+# Can also be started by hand: Actions > Release > Run workflow.
+# The release text is the section "## Version x.y.z" in CHANGELOG.md.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [SquaredAway.toc]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the zip and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^## Version: *//p' SquaredAway.toc | tr -d '\r ')
+          test -n "$version"
+          # "v." on purpose: early alpha versions already used tags like v0.5.0 to v0.16.0
+          tag="v.$version"
+          for t in "$tag" "v$version"; do
+            if gh release view "$t" >/dev/null 2>&1; then
+              echo "$t is already released, nothing to do."
+              exit 0
+            fi
+          done
+          tr -d '\r' < CHANGELOG.md | awk -v h="## Version $version" '
+            $0 == h { on = 1; next }
+            on && /^## / { exit }
+            on' > /tmp/notes.md
+          grep -q '[^[:space:]]' /tmp/notes.md || { echo "CHANGELOG.md has no section for $version"; exit 1; }
+          mkdir -p /tmp/build/SquaredAway
+          cp -r *.lua Media SquaredAway.toc README.md LICENSE /tmp/build/SquaredAway/
+          (cd /tmp/build && zip -qr "/tmp/SquaredAway-$version.zip" SquaredAway)
+          gh release create "$tag" "/tmp/SquaredAway-$version.zip" \
+            --target "$GITHUB_SHA" --title "Squared Away $version" --notes-file /tmp/notes.md --latest
