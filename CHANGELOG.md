@@ -1,5 +1,57 @@
 # Changelog
 
+## Version 0.4.6
+
+### English
+
+**New**
+- **Priest:** arcs for Power Word: Fortitude, Inner Fire, Divine Spirit and Power Word: Shield, icons for your heal and Renew. The shield icon shows when you can cast a new one.
+- **Warlock and shaman:** first version, not yet tested in the game. Warlock: demon armor, and the health of your demon (a click summons or heals it). Shaman: weapon imbue, Lightning Shield or Water Shield, icons for your heals. If something is wrong, please open an issue.
+- **Settings:** a badge with name, race, class and the armor and weapons your character can use, and two tabs, General and Icons. The Icons tab is a picture of your arcs with a switch next to every icon.
+- **Move the arc:** the settings step aside, and a small box offers "Center exactly", "Done" and "Cancel".
+
+**Changed**
+- Icons of learned spells are on the arc at once, for every class. Arcs of spells you have not learned yet are faint grey lines.
+- A click on the arc always casts the highest rank you know. The tooltip shows the rank.
+- Border of the heals: green = you can cast it now, red = you cannot, mostly because you lack the mana.
+- Skyborne leyline arrow: left-click casts your racial.
+- The bandage switch shows once you know First Aid, the mana potion from level 5.
+- The settings open in the middle of the screen and shrink to fit small screens.
+
+**Fixed**
+- The windstone icon showed outside Zephras Isle.
+- Buffs you cast on other players counted as your own.
+- First Aid was not recognised without two main professions.
+- The blue dot sits exactly at the end of the arc again, at every size.
+- Inner Fire and shields that are used up in combat are now noticed.
+
+A `/reload` is enough after updating from 0.4.5.
+
+### Deutsch
+
+**Neu**
+- **Priester:** Bögen für Machtwort: Seelenstärke, Inneres Feuer, Göttlicher Willen und Machtwort: Schild, Icons für Heilung und Erneuerung. Das Schild-Icon zeigt, wann du einen neuen wirken kannst.
+- **Hexenmeister und Schamane:** erste Fassung, noch nicht im Spiel getestet. Hexenmeister: Dämonenrüstung und die Gesundheit deines Dämons (Klick beschwört oder heilt ihn). Schamane: Waffenverzauberung, Blitzschlagschild oder Wasserschild, Icons für die Heilungen. Wenn etwas nicht stimmt, eröffne bitte ein Issue.
+- **Setup:** ein Badge mit Name, Rasse, Klasse und den Rüstungen und Waffen, die dein Charakter benutzen kann, dazu zwei Tabs, Allgemein und Icons. Der Tab Icons ist ein Bild deiner Bögen mit einem Schalter neben jedem Icon.
+- **Bogen verschieben:** Das Setup macht Platz, ein kleiner Kasten bietet "Genau zentrieren", "Fertig" und "Abbrechen".
+
+**Geändert**
+- Icons gelernter Zauber stehen bei allen Klassen sofort am Bogen. Bögen noch nicht gelernter Zauber sind schwache graue Linien.
+- Ein Klick am Bogen wirkt immer den höchsten Rang, den du kennst. Der Tooltip zeigt den Rang.
+- Rand der Heilungen: grün = du kannst sie jetzt wirken, rot = gerade nicht, meist weil Mana fehlt.
+- Skyborne-Leylinien-Arrow: Linksklick wirkt deine Volksfähigkeit.
+- Der Verband-Schalter erscheint erst mit Erster Hilfe, der Manatrank ab Stufe 5.
+- Das Setup öffnet in der Bildschirmmitte und passt sich kleinen Bildschirmen an.
+
+**Behoben**
+- Das Windstein-Icon war auch außerhalb der Zephras-Insel zu sehen.
+- Buffs, die du auf andere Spieler gewirkt hast, zählten als deine eigenen.
+- Erste Hilfe wurde ohne zwei Hauptberufe nicht erkannt.
+- Der blaue Punkt sitzt wieder bei jeder Größe genau am Ende des Bogens.
+- Wird Inneres Feuer oder ein Schild im Kampf verbraucht, merkt der Bogen das jetzt.
+
+Nach dem Update von 0.4.5 reicht ein `/reload`.
+
 ## Version 0.4.5
 
 **New files: restart the game once after updating** (a /reload is not enough).

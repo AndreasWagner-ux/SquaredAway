@@ -686,7 +686,9 @@ do
 		if GetProfessions and GetProfessionInfo then
 			local ok, a, b, c, d, e, erste = pcall(GetProfessions)
 			if ok then
-				for _, idx in ipairs({ a, b, c, d, e, erste }) do
+				-- pairs, not ipairs (17 Dec 2026): ipairs stops at the first empty place, so
+				-- First Aid was missed without two main professions
+				for _, idx in pairs({ a, b, c, d, e, erste }) do
 					local ok2, name, _, rang = pcall(GetProfessionInfo, idx)
 					if ok2 and name and not Geheim(name) and EH_NAMEN[name:lower()] then return tonumber(rang) or 0 end
 				end
@@ -956,6 +958,10 @@ do
 	local MANA_KLASSEN = { MAGE = true, PRIEST = true, WARLOCK = true, PALADIN = true,
 		SHAMAN = true, DRUID = true, HUNTER = true }
 	local mitMana = MANA_KLASSEN[KLASSE] or false
+	-- 17 Dec 2026 (Andreas): only what this character can really use. The first mana potion
+	-- (2455) needs level 5 in Forever, the first healing potion level 1.
+	local function ManaGeht() return mitMana and (UnitLevel("player") or 1) >= 5 end
+	Vorrat.ManaGeht = ManaGeht
 	local BILD_TRANK = "Interface\\Icons\\INV_Potion_51"
 	local BILD_MANA = "Interface\\Icons\\INV_Potion_76"
 	local trankMana = {} -- unknown potions: itemID -> mana from the tooltip (false = no mana)
@@ -1152,27 +1158,27 @@ do
 	end
 
 	-- On Zephras Isle? Only there the windstone works (Andreas, 10 Dec 2026:
-	-- then the icon is only shown there). Three ways: the zone name has "zephra"; the
-	-- map layer (instance) learned earlier; the stone usable right now (then that map
-	-- layer is learned, for all characters, so it is known without a stone too).
+	-- then the icon is only shown there). Only the place counts: the zone name has "zephra",
+	-- or your map or one above it is the isle (2521), e.g. in a town there.
+	-- 15 Dec 2026 (Andreas, in Darnassus): before, "the game says the stone is usable" counted
+	-- too and was remembered for the whole continent, so the icon came up outside the isle.
+	local KARTE_ZEPHRAS = 2521
 	local function AufZephyr()
+		if SquaredAwayDB and SquaredAwayDB.zephyrInstanz then SquaredAwayDB.zephyrInstanz = nil end -- old, wrong memory
 		for _, fn in ipairs({ GetRealZoneText, GetZoneText }) do
 			if fn then
 				local ok, z = pcall(fn)
 				if ok and type(z) == "string" and not Geheim(z) and z:lower():find("zephra", 1, true) then return true end
 			end
 		end
-		local okI, _, _, _, _, _, _, _, inst = pcall(GetInstanceInfo)
-		if not okI or type(inst) ~= "number" or Geheim(inst) then inst = nil end
-		local gemerkt = SquaredAwayDB and SquaredAwayDB.zephyrInstanz
-		if inst and type(gemerkt) == "table" and gemerkt[inst] then return true end
-		local wid = Windstein()
-		if wid and Benutzbar(wid) then
-			if inst and SquaredAwayDB then
-				SquaredAwayDB.zephyrInstanz = SquaredAwayDB.zephyrInstanz or {}
-				SquaredAwayDB.zephyrInstanz[inst] = true
-			end
-			return true
+		if not (C_Map and C_Map.GetBestMapForUnit) then return false end
+		local ok, karte = pcall(C_Map.GetBestMapForUnit, "player")
+		if not ok or type(karte) ~= "number" or Geheim(karte) then return false end
+		for _ = 1, 6 do
+			if karte == KARTE_ZEPHRAS then return true end
+			local okI, info = pcall(C_Map.GetMapInfo, karte)
+			karte = okI and info and info.parentMapID
+			if type(karte) ~= "number" or karte == 0 then return false end
 		end
 		return false
 	end
@@ -1260,21 +1266,13 @@ do
 		end
 		h.id = nil
 	end
-	-- highest rank you know (for the tooltip): the client returns it for the plain name
-	local function HoechsterRang(id)
-		local name = SpellName(id)
-		if name and not Geheim(name) and C_Spell and C_Spell.GetSpellInfo then
-			local ok, info = pcall(C_Spell.GetSpellInfo, name)
-			if ok and type(info) == "table" and info.spellID and not Geheim(info.spellID) then return info.spellID end
-		end
-		return id
-	end
+	local HoechsterRang = Arc.HoechsterRang -- from the spellbook (ArcBasis.lua)
 	Vorrat.HeilID = HeilID
 	for _, h in ipairs(HEILE) do
 		h.knopf = Symbol("SquaredAwayArc_" .. h.key, h.key .. "X", h.key .. "Y", function()
 			local id = HeilID(h)
 			local name = id and SpellName(id) or h.label
-			ZauberTooltip(id and HoechsterRang(id), name, name)
+			ZauberTooltip(id and (HoechsterRang(id)), name, name)
 			if h.hot and h.ende and h.ende > GetTime() then
 				GameTooltip:AddLine("Auf dir: noch " .. RestText(h.ende - GetTime()), 0.4, 0.85, 0.4)
 			end
@@ -1327,7 +1325,7 @@ do
 		end
 		if MitErsteHilfe() then Naechster(verband, "verband") else verband:Hide() end
 		Naechster(trank, "trank")
-		if mitMana then Naechster(manaK, "mana") end
+		if ManaGeht() then Naechster(manaK, "mana") else manaK:Hide() end
 		for _, h in ipairs(HEILE) do
 			if HeilID(h) then Naechster(h.knopf, h.key) end
 		end
@@ -1560,8 +1558,13 @@ do
 		-- Manatrank (nur Klassen mit Mana); seit 5 Dez 2026 immer da wie der Heiltrank,
 		-- ohne Trank grau mit rotem Rand. Teilt sich die Abklingzeit mit dem Heiltrank
 		local mid, mirgend = nil, nil
-		if mitMana then mid, mirgend = BesterManatrank() end
-		if not mitMana then
+		local manaGeht = ManaGeht()
+		if manaGeht ~= Vorrat.manaLayout and not ImKampf() then
+			Vorrat.manaLayout = manaGeht
+			if Layout then Layout() end
+		end
+		if manaGeht then mid, mirgend = BesterManatrank() end
+		if not manaGeht then
 			manaK:Hide()
 		elseif not (mid or mirgend) then
 			Fluessig(manaK, "mana", 0, 120, false)
@@ -1632,14 +1635,18 @@ do
 				h.knopf:Show()
 				local tex = (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(h.id)) or (GetSpellTexture and GetSpellTexture(h.id))
 				if tex and not Geheim(tex) then h.knopf.bild:SetTexture(tex); h.bild = tex end
+				-- enough mana for the rank the click casts, not for rank 1
 				local ok, nutzbar
-				if C_Spell and C_Spell.IsSpellUsable then ok, nutzbar = pcall(C_Spell.IsSpellUsable, h.id)
-				elseif IsUsableSpell then ok, nutzbar = pcall(IsUsableSpell, h.id) end
-				local bereit = not ok or Geheim(nutzbar) or nutzbar and true or false
+				local rangID = HoechsterRang(h.id)
+				if C_Spell and C_Spell.IsSpellUsable then ok, nutzbar = pcall(C_Spell.IsSpellUsable, rangID)
+				elseif IsUsableSpell then ok, nutzbar = pcall(IsUsableSpell, rangID) end
+				local unklar = not ok or Geheim(nutzbar)
+				local bereit = unklar or nutzbar and true or false
 				h.knopf.bild:SetDesaturated(not bereit)
 				h.knopf:SetAlpha(bereit and 1 or 0.7)
-				-- thin border: green = castable now, red = not (HoTs: green while on you)
-				if not h.hot then RandFarbe(h.knopf, bereit) end
+				-- thin border, the same for every heal (Andreas, 17 Dec 2026): green = you can
+				-- cast it now, red = not enough mana. That a HoT runs on you, the seconds say.
+				if unklar then RandFarbe(h.knopf, "unklar") else RandFarbe(h.knopf, bereit) end
 				if h.hot then
 					if not ImKampf() then
 						buffs = buffs or BuffsLesen()
@@ -1659,7 +1666,6 @@ do
 						h.ende = nil
 						h.knopf.text:SetText("")
 					end
-					RandFarbe(h.knopf, rest > 0)
 				end
 			end
 		end

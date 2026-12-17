@@ -261,8 +261,10 @@ local function RandFarbe(k, gut)
 		r[3]:SetPoint("TOPLEFT", k, "TOPLEFT", -D, D); r[3]:SetPoint("BOTTOMLEFT", k, "BOTTOMLEFT", -D, -D); r[3]:SetWidth(D)
 		r[4]:SetPoint("TOPRIGHT", k, "TOPRIGHT", D, D); r[4]:SetPoint("BOTTOMRIGHT", k, "BOTTOMRIGHT", D, -D); r[4]:SetWidth(D)
 	end
+	-- gut == "unklar": not known (secret in combat): no border instead of a wrong one
 	local c = gut and RAND_GRUEN or RAND_ROT
-	for _, t in ipairs(k.duennRand) do t:SetVertexColor(c[1], c[2], c[3], 1) end
+	k.randGut = gut
+	for _, t in ipairs(k.duennRand) do t:SetVertexColor(c[1], c[2], c[3], gut == "unklar" and 0 or 1) end
 end
 
 -- Liquid in an icon while its cooldown runs (Liquid.lua, 10 Dec 2026): healing potion,
@@ -359,7 +361,8 @@ end
 local SYMBOL_KEYS = { "icon", "segen", "siegel", "stein", "essen", "set", "werte", "heim",
 	"verband", "trank", "mana", "elune", "schlachtruf", "munition", "aspekt", "tier",
 	"blutrausch", "berserker", "eureka", "leyline", "mdw", "dornen", "wind", "reichweite", "heilber", "verjuengung",
-	"hlicht", "lblitz", "pheil", "erneuerung", "welle", "kwelle", "ruestung", "intelligenz", "wasser", "brot" }
+	"hlicht", "lblitz", "pheil", "erneuerung", "welle", "kwelle", "ruestung", "intelligenz", "wasser", "brot",
+	"seele", "ifeuer", "willen", "dhaut", "daemon", "wzauber", "schild", "mwschild" }
 local function SymboleZurueck()
 	for _, k in ipairs(SYMBOL_KEYS) do db[k .. "X"], db[k .. "Y"] = nil, nil end
 end
@@ -422,6 +425,55 @@ Arc.Symbol = Symbol
 Arc.RandFarbe = RandFarbe
 Arc.Fluessig = Fluessig
 Arc.ZauberTooltip = ZauberTooltip
+
+-- Highest rank you know of a spell (17 Dec 2026, Andreas: Lesser Heal stayed on rank 1).
+-- Read from the spellbook, because the client may answer a plain name with rank 1.
+-- Returns id, rank; rank is nil when the book gives none (then cast by name as before).
+do
+	local buch, gelesen = {}, nil
+	local function RangVon(id)
+		local fn = (C_Spell and C_Spell.GetSpellSubtext) or GetSpellSubtext
+		if not fn then return 0 end
+		local ok, sub = pcall(fn, id)
+		if not ok or Geheim(sub) or type(sub) ~= "string" then return 0 end
+		return tonumber(sub:match("(%d+)")) or 0
+	end
+	local function Lesen()
+		local SB = C_SpellBook
+		if not (SB and SB.GetNumSpellBookSkillLines and SB.GetSpellBookSkillLineInfo and SB.GetSpellBookItemInfo) then return end
+		local bank = (Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player) or 0
+		local neu = {}
+		for l = 1, SB.GetNumSpellBookSkillLines() do
+			local z = SB.GetSpellBookSkillLineInfo(l)
+			if z and not z.offSpecID and z.itemIndexOffset and z.numSpellBookItems then
+				for i = z.itemIndexOffset + 1, z.itemIndexOffset + z.numSpellBookItems do
+					local ok, it = pcall(SB.GetSpellBookItemInfo, i, bank)
+					local id = ok and type(it) == "table" and it.spellID
+					if id and not Geheim(id) and not it.isPassive
+						and ((IsPlayerSpell and IsPlayerSpell(id)) or (IsSpellKnown and IsSpellKnown(id))) then
+						local name, rang = SpellName(id), RangVon(id)
+						if name and not Geheim(name) and rang > 0 and (not neu[name] or rang > neu[name].rang) then
+							neu[name] = { id = id, rang = rang }
+						end
+					end
+				end
+			end
+		end
+		buch = neu
+	end
+	function Arc.HoechsterRang(id)
+		if not id then return end
+		-- the book only changes when you learn something: every 3 s is enough
+		if not InCombatLockdown() and (not gelesen or GetTime() - gelesen > 3) then
+			gelesen = GetTime()
+			pcall(Lesen)
+		end
+		local name = SpellName(id)
+		local b = name and not Geheim(name) and buch[name]
+		if b then return b.id, b.rang end
+		return id
+	end
+end
 Arc.RestText = RestText
 Arc.RingRadius = RingRadius
 Arc.Platz = Platz

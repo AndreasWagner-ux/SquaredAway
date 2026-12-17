@@ -30,7 +30,7 @@ do
 			winkel = -35, platz = "aura", bild = "Interface\\Icons\\Spell_Holy_ElunesGrace",
 		},
 		{
-			key = "schlachtruf", label = "Battle Shout", namen = { "schlachtruf", "battle shout" }, ersatzDauer = 120,
+			key = "schlachtruf", klasse = "WARRIOR", nr = 1, stufe = 1, ids = { 25289, 11551, 11550, 11549, 6192, 5242, 6673 }, label = "Battle Shout", namen = { "schlachtruf", "battle shout" }, ersatzDauer = 120,
 			farbe = { 0.95, 0.45, 0.2 }, abklingzeit = false, warnen = true,
 			warnText = "Kein Schlachtruf!",
 			winkel = 0, platz = "segen", bild = "Interface\\Icons\\Ability_Warrior_BattleShout",
@@ -72,7 +72,7 @@ do
 		-- casts the best one you know (cast by name: highest rank). Like Mark of the Wild:
 		-- arc with the time left, flashing with a warning when missing, also out of combat.
 		{
-			key = "ruestung", label = "Armor spell",
+			key = "ruestung", klasse = "MAGE", nr = 1, stufe = 1, label = "Armor spell",
 			namen = { "magierüstung", "magische rüstung", "mage armor", "eisrüstung", "ice armor",
 				"frostrüstung", "frost armor" },
 			ids = { 22783, 22782, 6117, 10220, 10219, 7320, 7302, 7301, 7300, 168 },
@@ -84,7 +84,7 @@ do
 		-- Arcane Brilliance or Intellect from another mage counts too. Like the armor:
 		-- time left, flashing with a warning when missing. A click casts it on you.
 		{
-			key = "intelligenz", label = "Arcane Intellect", namen = { "arkane intelligenz", "arcane intellect" },
+			key = "intelligenz", klasse = "MAGE", nr = 2, stufe = 1, label = "Arcane Intellect", namen = { "arkane intelligenz", "arcane intellect" }, fremd = true,
 			buffNamen = { "arkane brillanz", "arcane brilliance" },
 			ids = { 10157, 10156, 1461, 1460, 1459 },
 			ersatzDauer = 1800, farbe = { 1, 0.5, 0.85 }, abklingzeit = false, warnen = true, warnenImmer = true,
@@ -96,7 +96,7 @@ do
 		-- middle when it is missing, also out of combat (after death or login).
 		-- Gift of the Wild from you or another druid counts too.
 		{
-			key = "mdw", label = "Mark of the Wild", namen = { "mal der wildnis", "mark of the wild" },
+			key = "mdw", klasse = "DRUID", nr = 1, stufe = 1, ids = { 9885, 9884, 8907, 5234, 6756, 5232, 1126 }, label = "Mark of the Wild", namen = { "mal der wildnis", "mark of the wild" }, fremd = true,
 			buffNamen = { "gabe der wildnis", "gift of the wild" },
 			ersatzDauer = 1800, farbe = { 0.85, 0.45, 0.95 }, abklingzeit = false, warnen = true, warnenImmer = true,
 			warnText = "Kein Mal der Wildnis!",
@@ -105,12 +105,131 @@ do
 		-- Druid (5 Dec 2026): Thorns, the arc inside Mark of the Wild.
 		-- Like Battle Shout: arc with the time left, flashing with a warning only in combat.
 		{
-			key = "dornen", label = "Thorns", namen = { "dornen", "thorns" },
+			key = "dornen", klasse = "DRUID", nr = 2, stufe = 6, ids = { 9910, 9756, 8914, 1075, 782, 467 }, label = "Thorns", namen = { "dornen", "thorns" }, fremd = true,
 			ersatzDauer = 600, farbe = { 0.47, 0.52, 0.24 }, abklingzeit = false, warnen = true,
 			warnText = "Keine Dornen!",
 			winkel = 0, platz = "segen", bild = "Interface\\Icons\\Spell_Nature_Thorns",
 		},
+
+		-------------------------------------------------------------------
+		-- 17 Dec 2026 (Andreas): priest, warlock, shaman. Spell IDs of Forever
+		-- (method.gg / foreverdb.net), strongest first; the client's own names come from
+		-- these IDs (NamenLaden), so every language works.
+		--   klasse    only for this class (other classes do not even build it)
+		--   nr        place among the class icons (1 = outer arc)
+		--   stufe     level the spell comes at; until it is learned the arc is a faint grey line
+		--   fremd     can be cast on other players: only a buff really on you counts
+		--   ladungen  used up by hits: watched in combat too (NochDa)
+		--   varianten one arc for several spells, colour per spell; a click casts the last one
+		--   waffe     sits on the main hand weapon, not in the buff list
+		-------------------------------------------------------------------
+		{
+			key = "seele", stufe = 1, klasse = "PRIEST", nr = 1, fremd = true, label = "Fortitude",
+			namen = { "machtwort: seelenstärke", "power word: fortitude" }, buffNamen = {},
+			ids = { 10938, 10937, 2791, 1245, 1244, 1243 }, buffIds = { 21562, 21564 },
+			ersatzDauer = 1800, farbe = { 1, 0.93, 0.7 }, abklingzeit = false, warnen = true, warnenImmer = true,
+			warnText = T("No Fortitude!"), bild = "Interface\\Icons\\Spell_Holy_WordFortitude",
+		},
+		{
+			key = "ifeuer", stufe = 12, klasse = "PRIEST", nr = 2, ladungen = true, label = "Inner Fire",
+			namen = { "inneres feuer", "inner fire" }, ids = { 10952, 10951, 1006, 602, 7128, 588 },
+			ersatzDauer = 600, farbe = { 1, 0.6, 0.2 }, abklingzeit = false, warnen = true,
+			warnText = T("No Inner Fire!"), bild = "Interface\\Icons\\Spell_Holy_InnerFire",
+		},
+		{
+			key = "willen", stufe = 30, klasse = "PRIEST", nr = 3, fremd = true, label = "Divine Spirit",
+			namen = { "göttlicher willen", "divine spirit" }, buffNamen = {},
+			ids = { 27841, 14819, 14818, 14752 }, buffIds = { 27681 },
+			ersatzDauer = 1800, farbe = { 0.55, 0.75, 1 }, abklingzeit = false, warnen = true, warnenImmer = true,
+			warnText = T("No Divine Spirit!"), bild = "Interface\\Icons\\Spell_Holy_DivineSpirit",
+		},
+		-- Power Word: Shield (Andreas, 17 Dec 2026): a buff of your own, so quadrant 1, not with
+		-- the heals. Innermost arc, 30 s. No warning. sperre = after a cast on you there is
+		-- no new shield for 15 s; when the shield is gone before that, the rest counts in red.
+		{
+			key = "mwschild", stufe = 6, klasse = "PRIEST", nr = 4, fremd = true, ladungen = true, sperre = 15,
+			label = "Power Word: Shield", namen = { "machtwort: schild", "power word: shield" },
+			ids = { 10901, 10900, 10899, 10898, 6066, 6065, 3747, 600, 592, 17 },
+			ersatzDauer = 30, farbe = { 1, 0.8, 0.15 }, abklingzeit = false, randWennBereit = true,
+			bild = "Interface\\Icons\\Spell_Holy_PowerWordShield",
+		},
+		{
+			key = "dhaut", stufe = 1, klasse = "WARLOCK", nr = 1, label = "Demon armor",
+			namen = { "dämonenrüstung", "demon armor", "dämonenhaut", "demon skin" },
+			ids = { 11735, 11734, 11733, 1086, 706, 696, 687 },
+			ersatzDauer = 1800, farbe = { 0.65, 0.4, 0.95 }, abklingzeit = false, warnen = true, warnenImmer = true,
+			warnText = T("No demon armor!"), bild = "Interface\\Icons\\Spell_Shadow_RagingScream",
+		},
+		{
+			key = "wzauber", stufe = 1, klasse = "SHAMAN", nr = 1, waffe = true, label = "Weapon imbue",
+			namen = { "rockbiter weapon" },
+			varianten = {
+				{ ids = { 16316, 16315, 16314, 10399, 8019, 8018, 8017 }, farbe = { 0.8, 0.6, 0.35 } }, -- Rockbiter
+				{ ids = { 16342, 16341, 16339, 8030, 8027, 8024 }, farbe = { 1, 0.45, 0.15 } },        -- Flametongue
+				{ ids = { 16356, 16355, 10456, 8038, 8033 }, farbe = { 0.5, 0.85, 1 } },               -- Frostbrand
+				{ ids = { 16362, 10486, 8235, 8232 }, farbe = { 0.85, 0.9, 0.95 } },                   -- Windfury
+			},
+			ersatzDauer = 3600, farbe = { 0.8, 0.6, 0.35 }, abklingzeit = false, warnen = true, warnenImmer = true,
+			warnText = T("No weapon imbue!"), bild = "Interface\\Icons\\Spell_Nature_RockBiter",
+		},
+		{
+			key = "schild", stufe = 8, klasse = "SHAMAN", nr = 2, ladungen = true, label = "Elemental shield",
+			namen = { "lightning shield" },
+			varianten = {
+				{ ids = { 10432, 10431, 8134, 945, 905, 325, 324 }, farbe = { 0.4, 0.6, 1 } }, -- Lightning Shield
+				{ ids = { 408510 }, farbe = { 0.2, 0.9, 0.8 } },                                -- Water Shield
+			},
+			ersatzDauer = 600, farbe = { 0.4, 0.6, 1 }, abklingzeit = false, warnen = true,
+			warnText = T("No shield active!"), bild = "Interface\\Icons\\Spell_Nature_LightningShield",
+		},
 	}
+	-- entries of other classes go away before anything is built for them
+	local KLASSE = select(2, UnitClass("player"))
+	for i = #LISTE, 1, -1 do
+		if LISTE[i].klasse and LISTE[i].klasse ~= KLASSE then table.remove(LISTE, i) end
+	end
+
+	-- the client's names for the IDs of an entry (once each; early after login some are missing)
+	local function NamenLaden(e)
+		e.geladen = e.geladen or {}
+		local function Laden(ids, ziel, v)
+			for _, id in ipairs(ids or {}) do
+				if not e.geladen[id] then
+					local n = SpellName(id)
+					if type(n) == "string" and not Geheim(n) and n ~= "" then
+						e.geladen[id] = true
+						n = n:lower()
+						local neu = true
+						for _, m in ipairs(ziel) do if m == n then neu = false end end
+						if neu then tinsert(ziel, n) end
+						if v then v.namen = v.namen or {}; v.namen[n] = true end
+					end
+				end
+			end
+		end
+		Laden(e.ids, e.namen)
+		if e.buffIds then Laden(e.buffIds, e.buffNamen) end
+		for _, v in ipairs(e.varianten or {}) do Laden(v.ids, e.namen, v) end
+	end
+
+	-- which of the spells of this arc is it? sets its colour; gewaehlt = remember for the click
+	local function Variante(e, name, gewaehlt)
+		if not e.varianten or type(name) ~= "string" or Geheim(name) then return end
+		local l = name:lower()
+		for i, v in ipairs(e.varianten) do
+			if v.namen and v.namen[l] then
+				e.farbe = v.farbe
+				if gewaehlt then
+					db.letzteWahl = db.letzteWahl or {}
+					if db.letzteWahl[e.key] ~= i then
+						db.letzteWahl[e.key] = i
+						if Extra.Pruefen then Extra.Pruefen() end
+					end
+				end
+				return i
+			end
+		end
+	end
 
 	local function PasstName(e, name)
 		if type(name) ~= "string" or Geheim(name) then return false end
@@ -146,7 +265,19 @@ do
 	end
 
 	-- Zauber-ID über den Namen suchen; bekannt, wenn sie im Zauberbuch steht
+	local function Kennt(id)
+		return (IsPlayerSpell and IsPlayerSpell(id)) or (IsSpellKnown and IsSpellKnown(id)) or false
+	end
 	local function Kennen(e)
+		if e.klasse then NamenLaden(e) end
+		if e.varianten then
+			-- the one you used last, otherwise the first one you know
+			local wahl = db and db.letzteWahl and e.varianten[db.letzteWahl[e.key] or 0]
+			for _, id in ipairs(wahl and wahl.ids or {}) do if Kennt(id) then return id end end
+			for _, v in ipairs(e.varianten) do
+				for _, id in ipairs(v.ids) do if Kennt(id) then return id end end
+			end
+		end
 		-- Classic spell IDs as a fallback, in case the client uses another name
 		for _, id in ipairs(e.ids or {}) do
 			if (IsPlayerSpell and IsPlayerSpell(id)) or (IsSpellKnown and IsSpellKnown(id)) then return id end
@@ -178,10 +309,16 @@ do
 
 	for _, e in ipairs(LISTE) do
 		e.bogen = Bogen(120, 4)
+		-- for the picture in the setup: full colour, nil = grey, false = not there
+		e.bogen.setup = function()
+			if e.spell then return e.farbe end
+			if not e.klasse then return false end
+		end
 		for _, t in ipairs(e.bogen) do t:Hide() end
 		e.bogen.info = function()
 			local titel = (e.spell and SpellName(e.spell)) or T(e.label)
 			local jetzt = GetTime()
+			if not e.spell then return titel, (T("Not learned yet (from level %d)")):format(e.stufe or 1) end
 			if e.ende and e.ende > jetzt then return titel, (T("%s left")):format(Dauer(e.ende - jetzt)) end
 			if e.cdEnde and e.cdEnde > jetzt then return titel, (T("Cooldown: %s left")):format(Dauer(e.cdEnde - jetzt)) end
 			if e.warnen then return titel, T("Not active") end
@@ -189,7 +326,7 @@ do
 		end
 		e.knopf = Symbol("SquaredAwayArc_" .. e.key, e.key .. "X", e.key .. "Y", function()
 			local name = SpellName(e.spell) or e.namen[1]
-			ZauberTooltip(e.spell, name, name)
+			ZauberTooltip((Arc.HoechsterRang(e.spell)), name, name)
 			local jetzt = GetTime()
 			if e.ende and e.ende > jetzt then
 				GameTooltip:AddLine("Aktiv: noch " .. RestText(e.ende - jetzt), e.farbe[1], e.farbe[2], e.farbe[3])
@@ -236,7 +373,7 @@ do
 		elseif IsUsableSpell then
 			ok, nutzbar = pcall(IsUsableSpell, e.spell)
 		end
-		if not ok or Geheim(nutzbar) then return false end
+		if not ok or Geheim(nutzbar) then return false, true end -- true = not known
 		return nutzbar and true or false
 	end
 	local function Rand(e, farbe)
@@ -270,11 +407,21 @@ do
 		-- first is slot 1 and the outer arc, then the next class spell, then the race
 		-- ability last (slot after the class icons, innermost arc). Before, the arcs
 		-- followed the list above, so a race arc sat outside the class arc.
-		for _, key in ipairs({ "ruestung", "intelligenz", "schlachtruf", "mdw", "dornen", "elune", "blutrausch", "berserker", "eureka", "leyline" }) do
+		for _, key in ipairs({ "ruestung", "intelligenz", "schlachtruf", "mdw", "dornen",
+			"seele", "ifeuer", "willen", "mwschild", "dhaut", "daemon", "wzauber", "schild", "elune", "blutrausch", "berserker", "eureka", "leyline" }) do
+			-- warlock: the demon comes after the armor (its own block below)
+			if key == "daemon" and Extra.Daemon then
+				if Extra.Daemon.Kennt() then n = n + 1 end
+				Extra.Daemon.Layout(radius, n, r)
+				radius = radius - 12
+			end
 			for _, e in ipairs(LISTE) do
-				if e.key == key and e.spell then
-					n = n + 1
-					linksNr[key] = n
+				-- an arc of this class keeps its place also before the spell is learned
+				if e.key == key and (e.spell or e.klasse) then
+					if e.spell then
+						n = n + 1
+						linksNr[key] = n
+					end
 					BogenSetzen(e.bogen, radius)
 					radius = radius - 12
 				end
@@ -304,8 +451,9 @@ do
 	-- Buffs außerhalb des Kampfes: echte Restzeit und Dauer
 	function Extra.Buffs(liste)
 		local jetzt = GetTime()
+		if Extra.Daemon then Extra.Daemon.Buffs(liste) end
 		for _, e in ipairs(LISTE) do
-			if e.spell then
+			if e.spell and not e.waffe then
 				local gefunden
 				for _, a in ipairs(liste) do
 					if PasstBuff(e, a) then gefunden = a break end
@@ -322,6 +470,9 @@ do
 						end
 					end
 				end
+				e.instanz, e.instanzKampf = gefunden and gefunden.instanz or nil, nil
+				if gefunden then e.warDa = true end
+				if gefunden then Variante(e, gefunden.name, gefunden.vonMir) end
 				if gefunden and gefunden.ende and gefunden.ende > 0 then
 					e.ende = gefunden.ende
 					-- this run's real length (Read Ley Line: 15 s or much longer at a ley line)
@@ -330,6 +481,10 @@ do
 						db.extraDauer = db.extraDauer or {}
 						db.extraDauer[e.key] = gefunden.dauer
 					end
+				elseif e.fremd and e.gewirktUm and jetzt - e.gewirktUm > 1 then
+					-- 17 Dec 2026: cast on somebody else, it is not on you
+					e.ende = nil
+					if e.sperre and not e.warDa then e.cdEnde = nil end
 				elseif e.gewirktUm and e.ende and e.ende > jetzt and not (db.extraBuff and db.extraBuff[e.key]) then
 					-- Buff noch nicht sicher erkannt: die selbst gezählte Zeit behalten
 				else
@@ -341,16 +496,147 @@ do
 
 	-- Zauber gewirkt (auch im Kampf, solange WoW die ID verrät)
 	function Extra.Zauber(spellID, name)
+		if Extra.Daemon and Extra.Daemon.Zauber(spellID) then return true end
 		for _, e in ipairs(LISTE) do
 			if e.spell and (spellID == e.spell or PasstName(e, name)) then
+				-- in combat the buffs cannot be read: with a friendly player as target the
+				-- spell went there, not on you (like the paladin's blessing)
+				if e.fremd and ImKampf() and UnitExists("target") and not UnitIsUnit("target", "player")
+					and UnitIsFriend("player", "target") then return true end
+				Variante(e, name, true)
+				-- cast again while it is still on you: the game may keep the old number
+				e.instanzAlt = ImKampf() and (e.instanz or e.instanzAlt) or nil
+				e.instanz, e.instanzKampf = nil, nil
 				-- length changes per cast (Read Ley Line): start with the short one, the buff check corrects it
 				local dauer = (not e.dauerWechselt and db.extraDauer and db.extraDauer[e.key]) or e.ersatzDauer
 				e.laufDauer = nil
 				e.ende = GetTime() + dauer
 				e.gewirktUm = GetTime()
+				if e.sperre then e.cdEnde, e.cdDauer, e.warDa = GetTime() + e.sperre, e.sperre, ImKampf() end
 				-- gleich danach die echte Dauer aus dem Buff holen
 				if not ImKampf() then C_Timer.After(0.3, function() if Extra.Nachpruefen then Extra.Nachpruefen() end end) end
+				if e.fremd and not ImKampf() then C_Timer.After(1.5, function() if Extra.Nachpruefen then Extra.Nachpruefen() end end) end
 				return true
+			end
+		end
+	end
+
+	-------------------------------------------------------------------
+	-- Shaman: the weapon imbue sits on the main hand (GetWeaponEnchantInfo), like a
+	-- sharpening stone. Which one it is tells the enchant ID; IDs that are not in the
+	-- list are learned right after a cast (db.waffenZauber).
+	-------------------------------------------------------------------
+	local WAFFE
+	for _, e in ipairs(LISTE) do if e.waffe then WAFFE = e end end
+	local WAFFEN_ID = {
+		[29] = 1, [6] = 1, [1] = 1, [503] = 1, [1663] = 1, [683] = 1, [1664] = 1,
+		[5] = 2, [4] = 2, [3] = 2, [523] = 2, [1665] = 2, [1666] = 2,
+		[2] = 3, [12] = 3, [524] = 3, [1667] = 3, [1668] = 3,
+		[283] = 4, [284] = 4, [525] = 4, [1669] = 4,
+	}
+	-- does this character imbue weapons? Then the weapon icon does not ask for a stone
+	function Extra.MitWaffenzauber() return WAFFE and WAFFE.spell and true or false end
+	function Extra.WaffenzauberAktiv() return WAFFE and WAFFE.ende and WAFFE.ende > GetTime() or false end
+	-- is the enchantment on the weapon an imbue (and not a stone)?
+	function Extra.IstWaffenzauber(enchID)
+		if not Extra.MitWaffenzauber() then return false end
+		if not enchID or Geheim(enchID) then return true end
+		if WAFFEN_ID[enchID] or (db.waffenZauber and db.waffenZauber[enchID]) then return true end
+		if WAFFE.gewirktUm and GetTime() - WAFFE.gewirktUm < 3 then return true end
+		return not (db.steinEnchants and db.steinEnchants[enchID])
+	end
+	local waffeTakt = 0
+	local function WaffeLesen()
+		local e = WAFFE
+		if not e or not e.spell or not GetWeaponEnchantInfo or GetTime() - waffeTakt < 0.5 then return end
+		waffeTakt = GetTime()
+		-- nothing to imbue: no weapon in the main hand, or a fishing pole
+		local id = GetInventoryItemID("player", 16)
+		local klasse, unter
+		if id and Arc.GetItemInfoInstantFn then klasse, unter = select(6, Arc.GetItemInfoInstantFn(id)) end
+		e.ruhe = not id or (klasse == 2 and unter == 20)
+		local ok, has, ms, _, enchID = pcall(GetWeaponEnchantInfo)
+		if not ok or Geheim(has) or Geheim(ms) then return end
+		local frisch = e.gewirktUm and GetTime() - e.gewirktUm < 1.5
+		if has and ms and ms > 0 and Extra.IstWaffenzauber(enchID) then
+			e.ende = GetTime() + ms / 1000
+			if enchID and not Geheim(enchID) then
+				if frisch and db.letzteWahl and db.letzteWahl[e.key] and not WAFFEN_ID[enchID] then
+					db.waffenZauber = db.waffenZauber or {}
+					db.waffenZauber[enchID] = db.letzteWahl[e.key]
+				end
+				local v = e.varianten[WAFFEN_ID[enchID] or (db.waffenZauber and db.waffenZauber[enchID]) or 0]
+				if v then e.farbe = v.farbe end
+			end
+		elseif not frisch then
+			e.ende = nil
+		end
+	end
+
+	-- A buff with charges (Inner Fire, Lightning Shield) can be used up in combat, where its
+	-- data is secret. The game still tells whether the buff from before the fight exists.
+	-- Only trusted when it was found at least once in this fight.
+	local function NochDa(e)
+		if not e.instanz or not (C_UnitAuras and C_UnitAuras.GetAuraDataByAuraInstanceID) then return end
+		if e.instanzZeit and GetTime() - e.instanzZeit < 0.25 then return end
+		e.instanzZeit = GetTime()
+		local ok, a = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, "player", e.instanz)
+		if not ok then return end
+		if Geheim(a) or a ~= nil then
+			e.instanzKampf = true
+		elseif e.instanzKampf then
+			e.ende, e.instanz, e.instanzKampf = nil, nil, nil
+		end
+	end
+
+	-- Cast during the fight (17 Dec 2026, Andreas: the shield's yellow seconds ran on after it
+	-- was used up): names are secret there, but UNIT_AURA brings the instance number of every
+	-- new aura. The only new buff right around the cast is ours. Several new buffs at once:
+	-- no guess, then the time alone counts as before.
+	local neueBuffs = {} -- instance number -> time
+	local function Hilfreich(id, a)
+		if type(a) == "table" and not Geheim(a.isHelpful) and a.isHelpful ~= nil then return a.isHelpful end
+		local fn = C_UnitAuras and C_UnitAuras.IsAuraFilteredOutByInstanceID
+		if fn then
+			local ok, raus = pcall(fn, "player", id, "HELPFUL")
+			if ok and not Geheim(raus) then return not raus end
+		end
+		return true
+	end
+	local function Zuordnen()
+		local jetzt = GetTime()
+		for id, t in pairs(neueBuffs) do if jetzt - t > 1 then neueBuffs[id] = nil end end
+		for _, e in ipairs(LISTE) do
+			if e.ladungen and e.ende and not e.instanz and e.gewirktUm and jetzt - e.gewirktUm < 1 then
+				local treffer, zahl = nil, 0
+				for id, t in pairs(neueBuffs) do
+					if math.abs(t - e.gewirktUm) < 0.5 then treffer, zahl = id, zahl + 1 end
+				end
+				if zahl == 1 and jetzt - e.gewirktUm > 0.5 then
+					e.instanz, e.instanzKampf, e.instanzAlt = treffer, true, nil
+				elseif zahl == 0 and e.instanzAlt and jetzt - e.gewirktUm > 0.5 then
+					e.instanz, e.instanzKampf, e.instanzAlt = e.instanzAlt, nil, nil
+				end
+			end
+		end
+	end
+	function Extra.AuraImKampf(info)
+		if Geheim(info) or type(info) ~= "table" then return end
+		if not Geheim(info.addedAuras) and type(info.addedAuras) == "table" then
+			for _, a in ipairs(info.addedAuras) do
+				local id = not Geheim(a) and type(a) == "table" and a.auraInstanceID
+				if id and not Geheim(id) and Hilfreich(id, a) then neueBuffs[id] = GetTime() end
+			end
+		end
+		if not Geheim(info.removedAuraInstanceIDs) and type(info.removedAuraInstanceIDs) == "table" then
+			for _, id in ipairs(info.removedAuraInstanceIDs) do
+				if not Geheim(id) then
+					neueBuffs[id] = nil
+					for _, e in ipairs(LISTE) do
+						if e.instanzAlt == id then e.instanzAlt = nil end
+						if e.ladungen and e.instanz == id then e.ende, e.instanz, e.instanzKampf = nil, nil, nil end
+					end
+				end
 			end
 		end
 	end
@@ -406,7 +692,11 @@ do
 			if ok and typ == "spell" and id and not Geheim(id) then
 				local name = SpellName(id)
 				for _, e in ipairs(LISTE) do
-					if e.spell and (id == e.spell or PasstName(e, name)) then platzKey[slot] = e.key end
+					-- one arc for several spells: only the chosen one gets the border
+					local passt
+					if e.varianten then passt = id == e.spell or (name and not Geheim(name) and name == SpellName(e.spell))
+					else passt = id == e.spell or PasstName(e, name) end
+					if e.spell and passt then platzKey[slot] = e.key end
 				end
 			end
 		end
@@ -440,7 +730,7 @@ do
 	end
 
 	function Extra.Tot()
-		for _, e in ipairs(LISTE) do e.ende = nil end
+		for _, e in ipairs(LISTE) do if not e.waffe then e.ende = nil end end
 	end
 
 	local function Abklingzeit(e)
@@ -462,9 +752,15 @@ do
 		local zeilen = {}
 		local jetzt = GetTime()
 		local kampf = ImKampf()
+		WaffeLesen()
+		if kampf then Zuordnen() end
 		for _, e in ipairs(LISTE) do
+			if kampf and e.ladungen and e.ende then NochDa(e) end
 			if not e.spell then
-				for _, t in ipairs(e.bogen) do t:Hide() end
+				-- 17 Dec 2026 (Andreas): not learned yet: faint grey line, like an idle arc
+				for _, t in ipairs(e.bogen) do
+					if e.klasse then t:Show(); t:SetVertexColor(0.25, 0.25, 0.25, A(0.35)) else t:Hide() end
+				end
 				e.knopf:Hide()
 			else
 				if e.abklingzeit then Abklingzeit(e) end
@@ -472,7 +768,7 @@ do
 				if rest == 0 then e.ende = nil; e.laufDauer = nil end
 				local cdRest = (e.cdEnde and e.cdEnde > jetzt) and (e.cdEnde - jetzt) or 0
 				-- fehlt: Buff-Fähigkeit (z. B. Schlachtruf) ist nicht aktiv
-				local fehltRuhig = e.warnen and rest == 0
+				local fehltRuhig = e.warnen and rest == 0 and not e.ruhe
 				local fehlt = fehltRuhig and (kampf or (e.warnenImmer and Fehlt(false, true))) -- blinken und warnen (nicht tot, nicht im Flug)
 				-- bereit: nicht aktiv und keine Abklingzeit (z. B. Elunes Licht wieder frei)
 				local bereitRand = e.randWennBereit and rest == 0 and cdRest == 0
@@ -501,6 +797,8 @@ do
 						elseif fehltRuhig then
 							-- außerhalb des Kampfes: ruhiges Rot
 							t:SetVertexColor(0.85, 0.2, 0.2, A(0.6))
+						elseif e.sperre then
+							t:SetVertexColor(0.25, 0.25, 0.25, A(0.35))
 						else
 							-- bereit
 							t:SetVertexColor(r, g, b, A(0.35))
@@ -517,7 +815,7 @@ do
 						e.knopf.bild:SetDesaturated(true)
 						e.knopf:SetAlpha(0.7)
 						e.knopf.text:SetText(cdRest >= 60 and tostring(math.ceil(cdRest / 60)) or (math.ceil(cdRest) .. "s"))
-						e.knopf.text:SetTextColor(0.8, 0.8, 0.8)
+						if e.sperre then e.knopf.text:SetTextColor(0.89, 0.29, 0.29) else e.knopf.text:SetTextColor(0.8, 0.8, 0.8) end
 					else
 						e.knopf.bild:SetDesaturated(fehltRuhig)
 						-- grau, aber voll sichtbar, damit der rote Rand kräftig bleibt
@@ -543,14 +841,157 @@ do
 						-- fehlt: grün, wenn du ihn jetzt wirken kannst (genug Wut), sonst rot
 						farbe = Wirkbar(e) and GRUEN or ROT
 					elseif e.randWennBereit and cdRest > 0 and rest == 0 then farbe = ROT
-					elseif bereitRand then farbe = GRUEN end
+					elseif bereitRand then farbe = GRUEN
+					-- shield still on you, but a new one is possible again (Andreas, 17 Dec 2026)
+					elseif e.sperre and rest > 0 and cdRest == 0 then farbe = GRUEN end
+				end
+				-- shield: a new one is possible, but is there enough mana?
+				if e.sperre and farbe == GRUEN then
+					local kann, unklar = Wirkbar(e)
+					if unklar then farbe = nil elseif not kann then farbe = ROT end
 				end
 				Rand(e, farbe)
 				e.randFarbe = farbe
 				if fehlt and e.warnText then zeilen[#zeilen + 1] = e.warnText end
 			end
 		end
+		if Extra.Daemon then Extra.Daemon.Zeichnen(puls, zeilen) end
 		return zeilen
+	end
+end
+
+---------------------------------------------------------------------------
+-- Warlock (17 Dec 2026): the demon, the arc inside the demon armor, like the hunter's pet.
+--   arc  = the demon's health (green, yellow under half, red under a quarter);
+--          red without a living demon (flashes in combat, with a warning)
+--   icon = click summons the demon you used last, or heals it (Health Funnel)
+-- With Demonic Sacrifice no demon is missing: the arc stays as a faint grey line.
+---------------------------------------------------------------------------
+if select(2, UnitClass("player")) == "WARLOCK" then
+	local Daemon = {}
+	Extra.Daemon = Daemon
+	local WICHTEL, SPLITTER = 688, 6265
+	local RUFEN = { 688, 697, 712, 713, 691 } -- Imp, Voidwalker, Succubus, Incubus, Felhunter
+	local HEILEN = { 11695, 11694, 11693, 3700, 3699, 3698, 755 } -- Health Funnel
+	local OPFER = { [18789] = true, [18790] = true, [18791] = true, [18792] = true }
+	local BILD = "Interface\\Icons\\Spell_Shadow_SummonImp"
+	local gesundheit, tot, geopfert = 1, false, false
+	local bogen = Bogen(120, 4)
+	for _, t in ipairs(bogen) do t:Hide() end
+	bogen.setup = function() return Daemon.Kennt() and { 0.4, 0.85, 0.4 } or nil end
+
+	local function Kann(id)
+		return (IsPlayerSpell and IsPlayerSpell(id)) or (IsSpellKnown and IsSpellKnown(id)) or false
+	end
+	function Daemon.Kennt()
+		for _, id in ipairs(RUFEN) do if Kann(id) then return true end end
+		return false
+	end
+	-- the demon a click summons: the last one you used, otherwise the first one you know
+	local function Letzter()
+		if db.letzterDaemon and Kann(db.letzterDaemon) then return db.letzterDaemon end
+		for _, id in ipairs(RUFEN) do if Kann(id) then return id end end
+	end
+	local function Lebt()
+		return UnitExists("pet") and not UnitIsDead("pet")
+	end
+	local function Splitter() return (Arc.GetItemCountFn and Arc.GetItemCountFn(SPLITTER)) or 0 end
+
+	-- the spell of the click (set out of combat only)
+	function Daemon.Ziel()
+		if not Lebt() then return Letzter() end
+		for _, id in ipairs(HEILEN) do if Kann(id) then return id end end
+	end
+
+	Daemon.knopf = Symbol("SquaredAwayArcDaemonSymbol", "daemonX", "daemonY", function()
+		local name = Lebt() and UnitName("pet") or nil
+		GameTooltip:ClearLines()
+		if Lebt() then
+			GameTooltip:AddLine((name and not Geheim(name)) and name or T("Demon"), 1, 1, 1)
+			GameTooltip:AddLine((T("Health: %d%%")):format(math.floor(gesundheit * 100 + 0.5)), 0.8, 0.8, 0.8)
+		else
+			GameTooltip:AddLine(T("No demon"), 1, 0.3, 0.3)
+		end
+		local n = Splitter()
+		GameTooltip:AddLine((T("Soul Shards: %d")):format(n), n > 0 and 0.8 or 1, n > 0 and 0.8 or 0.3, n > 0 and 0.8 or 0.3)
+	end)
+	Daemon.knopf:Hide()
+	bogen.info = function()
+		if Lebt() then
+			local name = UnitName("pet")
+			if Geheim(name) then name = nil end
+			return name or T("Demon"), (T("Health: %d%%")):format(math.floor(gesundheit * 100 + 0.5))
+		end
+		if not Daemon.Kennt() then return T("Demon"), (T("Not learned yet (from level %d)")):format(1) end
+		return T("Demon"), T("No demon")
+	end
+
+	function Daemon.Layout(radius, nr, r)
+		BogenSetzen(bogen, radius)
+		SymbolPlatz(Daemon.knopf, "daemon", 1, nr, r)
+	end
+	function Daemon.Buffs(liste)
+		geopfert = false
+		for _, a in ipairs(liste) do if OPFER[a.spell] then geopfert = true end end
+	end
+	function Daemon.Zauber(spellID)
+		for _, id in ipairs(RUFEN) do
+			if id == spellID then db.letzterDaemon = id; tot = false; return true end
+		end
+	end
+
+	function Daemon.Zeichnen(puls, zeilen)
+		local k = Daemon.knopf
+		if not Daemon.Kennt() then
+			for _, t in ipairs(bogen) do t:Show(); t:SetVertexColor(0.25, 0.25, 0.25, A(0.35)) end
+			k:Hide()
+			return
+		end
+		local ruhig = UnitIsDeadOrGhost("player") or (UnitOnTaxi and UnitOnTaxi("player"))
+		local da = UnitExists("pet")
+		local bild = Letzter() and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(Letzter())
+		k.bild:SetTexture((not Geheim(bild) and bild) or BILD)
+		k:SetAlpha(1)
+		k:Show()
+		if Lebt() then
+			tot = false
+			local hp, max = UnitHealth("pet"), UnitHealthMax("pet")
+			if not Geheim(hp) and not Geheim(max) and max and max > 0 then gesundheit = hp / max end
+			local r, g, b = 0.4, 0.85, 0.4
+			if gesundheit < 0.25 then r, g, b = 0.89, 0.29, 0.29 elseif gesundheit < 0.5 then r, g, b = 0.95, 0.8, 0.2 end
+			local n = math.ceil(PUNKTE * math.max(0, math.min(1, gesundheit)))
+			for i, t in ipairs(bogen) do
+				t:Show()
+				if i <= n then t:SetVertexColor(r, g, b, A(0.85)) else t:SetVertexColor(0.25, 0.25, 0.25, A(0.3)) end
+			end
+			k.bild:SetDesaturated(false)
+			k.text:SetText(gesundheit < 1 and (math.floor(gesundheit * 100 + 0.5) .. "%") or "")
+			k.text:SetTextColor(r, g, b)
+			RandFarbe(k, true)
+			Fluessig(k, "tier", (gesundheit < 1) and (1 - gesundheit) or 0, 1, false)
+			return
+		end
+		if da then tot = true end
+		Fluessig(k, "tier", 0, 1, false)
+		k.bild:SetDesaturated(true)
+		-- every demon but the imp costs a soul shard: show how many you carry
+		if Letzter() and Letzter() ~= WICHTEL then
+			local n = Splitter()
+			k.text:SetText(tostring(n))
+			if n > 0 then k.text:SetTextColor(0.8, 0.6, 1) else k.text:SetTextColor(0.89, 0.29, 0.29) end
+		else
+			k.text:SetText("")
+		end
+		RandFarbe(k, geopfert)
+		local blinkt = ImKampf() and not ruhig and not geopfert
+		for _, t in ipairs(bogen) do
+			t:Show()
+			if geopfert then t:SetVertexColor(0.25, 0.25, 0.25, A(0.35))
+			else t:SetVertexColor(0.95, 0.2, 0.2, A(blinkt and puls or 0.6)) end
+		end
+		if blinkt and db.warnung ~= false then
+			zeilen[#zeilen + 1] = tot and T("Your demon is dead!") or T("No demon!")
+		end
 	end
 end
 
@@ -586,6 +1027,8 @@ do
 		munBogen = Bogen(160, 4) -- same thickness as every arc (8 Dec 2026)
 		aspBogen = Bogen(146, 4)
 		tierBogen = Bogen(132, 4)
+		munBogen.setup = function() return { 0.4, 0.85, 0.4 } end
+		tierBogen.setup = function() return Jaeger.Kann("tier") and { 0.4, 0.85, 0.4 } or nil end
 	end
 
 	local aspekt          -- { name, spell, icon, key } of the active aspect
@@ -741,10 +1184,22 @@ do
 		for _, t in ipairs(bogen) do t:Show(); t:SetVertexColor(r, g, b, A(alpha)) end
 	end
 	local function Weg(bogen)
-		for _, t in ipairs(bogen) do t:Hide() end
+		-- 17 Dec 2026: a faint grey line keeps its place, like the other classes
+		for _, t in ipairs(bogen) do t:Show(); t:SetVertexColor(0.25, 0.25, 0.25, A(0.35)) end
 	end
 
 	-- draws the hunter arcs and icons; returns warning lines for the middle
+	-- learned already? (for the setup)
+	function Jaeger.Kann(key)
+		if key == "aspekt" then return KenntAspekt() and true or false end
+		if key == "tier" then return Kennt(RUF_TIER) and true or false end
+		return true
+	end
+
+	if aspBogen then
+		aspBogen.setup = function() return Jaeger.Kann("aspekt") and ((aspekt and ASPEKT_FARBE[aspekt.key]) or ASPEKT_FARBE.hawk) or nil end
+	end
+
 	function Jaeger.Zeichnen(puls)
 		local zeilen = {}
 		if not istJaeger then return zeilen end

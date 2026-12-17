@@ -15,10 +15,15 @@ Squared Away draws arcs around your character, from 7 to 5 o'clock, open at the 
 | Warrior | Battle Shout |
 | Druid | Mark of the Wild (time left), Thorns (time left) |
 | Mage | Armor spell: Frost Armor, later Ice Armor or Mage Armor (time left), Arcane Intellect (time left; Arcane Brilliance or another mage's counts too). Both flash with a warning when missing |
+| Priest | Power Word: Fortitude, Inner Fire, Divine Spirit, Power Word: Shield (30 seconds, no warning) |
+| Warlock | Demon Skin, later Demon Armor (time left), demon (its health) |
+| Shaman | Weapon imbue (time left), Lightning Shield or Water Shield |
 | Night elf | Elune's Light while it runs |
 | Skyborne | Read Leyline: the regeneration while it runs, then the cooldown |
 
 Arcs and icons follow one order: the class spell you learn first is the outer arc and icon slot 1, the next class spell comes next, and a race ability is always last (innermost arc, the slot after the class icons).
+
+Arcs of spells you have not learned yet are faint grey lines; the icon comes with the spell.
 
 Arc colours for the hunter: Hawk, Beast and Wild aspects blue, Monkey green, Cheetah and Pack yellow, red and flashing when no aspect is active. The pet arc turns red when your pet is missing or dead; in combat a warning appears in the middle of the screen.
 
@@ -28,7 +33,7 @@ The icons sit on fixed places around the arcs, the same for every class. Slot 1 
 
 | Where | Icons |
 |---|---|
-| Lower left (from 7 o'clock up) | Class icons in arc order (hunter: ammo, aspect, pet; paladin: seal, aura, blessing; warrior: Battle Shout; druid: Mark of the Wild, Thorns; mage: armor spell, Arcane Intellect), then your race ability (Elune's Light, Blood Fury, Berserking, Eureka!, Read Leyline) |
+| Lower left (from 7 o'clock up) | Class icons in arc order (hunter: ammo, aspect, pet; paladin: seal, aura, blessing; warrior: Battle Shout; druid: Mark of the Wild, Thorns; mage: armor spell, Arcane Intellect; priest: Fortitude, Inner Fire, Divine Spirit, Shield; warlock: demon armor, demon; shaman: weapon imbue, shield), then your race ability (Elune's Light, Blood Fury, Berserking, Eureka!, Read Leyline) |
 | Upper left (from 9 o'clock up) | Weapon, food, armor kits, stat buffs, hearthstone |
 | Lower right (from 5 o'clock up) | Bandage, healing potion, mana potion (classes with mana), heals (druid: Healing Touch, Rejuvenation; paladin: Holy Light, Flash of Light; priest: Heal, Renew; shaman: Healing Wave, Lesser Healing Wave), windstone (Skyborne) always last. No empty slots here: what your character does not have (or what you switch off) gives up its place |
 
@@ -37,15 +42,18 @@ All icons line up on an invisible ring just outside the arcs, so the gaps are ev
 - **Thin border:** green = active or ready, red = missing or on cooldown.
 - **Click an icon** to use it: food, armor kit, stat buff item, stone, hearthstone, bandage, healing or mana potion, class and race abilities. A click always works on yourself, even when someone else is your target. Food and stat buffs use the item you used last, otherwise the best one in your bags.
 - **Hunter:** click the ammo icon at a vendor to buy the best ammo for your weapon and level (whole stacks, never more than your gold allows; weaker ammo only after a confirmation). The aspect icon casts your last aspect. The pet icon calls, revives or heals your pet, whatever is needed.
+- **Power Word: Shield (priest):** yellow seconds while it is on you, red seconds when it is gone and you cannot be shielded again yet. A green border means you can cast a new one now, also while the old one still holds.
+- **Demon (warlock):** a click summons the demon you used last, or heals it with Health Funnel. Without a demon the number shows your Soul Shards.
+- **Weapon imbue and shield (shaman):** coloured by the spell, a click casts the one you used last.
 - **Weapon:** shows your sharpening stone or weightstone with minutes left, and your weapon skill (yellow while it rises, green when it is at the maximum).
 - **Conjured water (mage):** in the upper left right after the food, once you know Conjure Water. Shows how much you carry, red border below 5. Left-click drinks the best one, right-click conjures new water.
 - **Conjured food (mage):** right after the water, once you know Conjure Food. The same: how much you carry, red border below 5, left-click eats, right-click conjures new food.
 - **Bandage and healing potion:** always shown (the bandage only with the profession First Aid: without it the icon is gone, quadrant 4 closes up and its switch in the settings stays off; WoW itself only says the item cannot be used). If your First Aid is too low for your bandages, the tooltip says which skill you need, for example "Needs First Aid 20 (you have 5)". Bandages need First Aid 1, 20, 50, 75, 100, 125, 150, 175, 200 and 225, from Linen to Heavy Runecloth. Grey with a red border when you have none. After use a red number counts down "Recently Bandaged" or the potion cooldown, also in combat.
-- **Mana potion:** always shown for classes with mana, like the healing potion (grey with a red border without one).
+- **Mana potion:** shown from level 5 for classes with mana, like the healing potion (grey with a red border without one).
 - **Liquid:** while the cooldown runs, the healing potion (red), mana potion (blue) and bandage (linen) icons fill up from the bottom like a flask, with waves and small bubbles and the seconds left on the liquid. In combat it moves more calmly. When it is full, the icon glints once. The windstone gets wind instead. Switch in the settings under Hints.
 - **Liquid in the lower left:** race abilities (Read Leyline, Elune's Light, Blood Fury, Berserking, Eureka!) fill up in their arc colour while the cooldown runs, then glint. Buffs (armor, Arcane Intellect, Mark of the Wild, Thorns, Battle Shout, seal, blessing) drain at the very end: the last minute, at most the last third of their time. Hunter: the pet icon shows its health in red while it is hurt, the ammo icon the quiver fill in bronze below half. The same switch as the liquid.
-- **Heals:** shown once learned. A click casts the highest rank you know on you; Rejuvenation and Renew show their time left on you. Grey when you lack the mana.
-- **Windstone (Skyborne):** restores health and mana, usable only on Zephras Isle. So the icon only shows there, and only once you carry a windstone; otherwise it is gone, quadrant 4 closes up and its switch in the settings stays off. Shows how many you carry and its own cooldown; while the cooldown runs, wind blows over the icon and calms down toward the end, then a short swirl. Squared Away recognises the isle by its zone name, and remembers it once the stone was usable there.
+- **Heals:** shown once learned. A click casts the highest rank you know on you; Rejuvenation and Renew show their time left on you. Green border = you can cast it now, red border and grey = you cannot, mostly because you lack the mana.
+- **Windstone (Skyborne):** restores health and mana, usable only on Zephras Isle. So the icon only shows there, and only once you carry a windstone; otherwise it is gone, quadrant 4 closes up and its switch in the settings stays off. Shows how many you carry and its own cooldown; while the cooldown runs, wind blows over the icon and calms down toward the end, then a short swirl. Squared Away recognises the isle by its zone name and map.
 - **Stat weights per class:** food, scrolls and elixirs are ranked by what your class needs. The stat buff icon checks four stats per class. Buffs from other players count too (Fortitude, Divine Spirit, Arcane Intellect).
 - **In combat:** icons turn grey but stay clickable, and timers keep counting.
 - **Move a single icon:** shift + drag. `/sqa bogen symbol` puts all icons back.
@@ -58,7 +66,7 @@ Squared Away sells your grey junk and repairs your gear by itself (repair first)
 
 ## Skyborne leyline arrow
 
-A round arrow with your racial's icon to the nearest leyline (High Order) or elemental convergence (Windshaper), recently seen ones first, with the distance and when it was last seen. It stays on while your long buff (Attuned or Charged) runs, because you can charge it again at any time; the time left shows below it, and the leyline you just used is skipped for 30 minutes. Right-click skips a spot for 10 minutes, shift + right-click marks it as not there, shift + drag moves the arrow. Needs the addon Skyborne Leyline & Convergence Marker, enabled for this character; the switch can only be turned on then.
+A round arrow with your racial's icon to the nearest leyline (High Order) or elemental convergence (Windshaper), recently seen ones first, with the distance and when it was last seen. It stays on while your long buff (Attuned or Charged) runs, because you can charge it again at any time; the time left shows below it, and the leyline you just used is skipped for 30 minutes. Left-click casts your racial. Right-click skips a spot for 10 minutes, shift + right-click marks it as not there, shift + drag moves the arrow. Needs the addon Skyborne Leyline & Convergence Marker, enabled for this character; the switch can only be turned on then.
 
 ## Potions in your action bars
 
@@ -75,11 +83,11 @@ Both hunter reminders can be switched off in the settings.
 
 ## Settings
 
-Open the settings with `/sqa`, a right-click on the minimap button, a right-click on the small blue dot at the end of the arc, or Esc > Options > AddOns > Squared Away. There is one window for all classes; it only shows what matters for your class.
+Open the settings with `/sqa`, a right-click on the minimap button, a right-click on the small blue dot at the end of the arc, or Esc > Options > AddOns > Squared Away. There is one window for all classes; it only shows what matters for your class. A badge on top shows your character with the armor and weapons it can use (grey: your class can still learn it). Below it are two tabs, **General** and **Icons**.
 
-- **Arcs:** show or hide, size (60 to 400), opacity, position (Move/Lock, Reset position), warning in the middle of the screen.
+- **Arcs:** show or hide, size (60 to 400), opacity, position ("Move the arc" closes the settings and opens a small box with "Center exactly", "Done" and "Cancel"), warning in the middle of the screen.
 - **Show in combat** and **Show in dungeons:** switch them off to hide arcs and icons there. The warnings in the middle of the screen still come.
-- **Icons:** one switch per icon, laid out like the arcs (left side upper left and lower left, right side lower right).
+- **Icons:** a picture of your arcs with a switch next to every icon. It only shows what your character can use right now.
 - **Hunter:** aspect reminder, pet passive reminder, how much ammo to carry (0 = fill the quiver, or 1 to 10 stacks).
 - **Shopping list:** open it at mailbox and auction house, open it at a vendor.
 - **Minimap button:** on or off (for all your characters).
