@@ -743,7 +743,17 @@ do
 		return n
 	end
 
+	-- 18 Dec 2026 (Andreas): the healing potion icon showed a potion that was still too high,
+	-- IsUsableItem alone does not say so. The game's own item level requirement decides,
+	-- the list (Classic) only helps until the item is loaded.
+	local AB_STUFE = { [858] = 3, [929] = 12, [1710] = 21, [3928] = 35, [13446] = 45,
+		[2455] = 5, [3385] = 14, [3827] = 22, [6149] = 31, [13443] = 41, [13444] = 49 }
 	local function Benutzbar(id)
+		local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+		local okInfo, _, _, _, _, ab = pcall(info, id)
+		if not okInfo or Geheim(ab) or type(ab) ~= "number" then ab = AB_STUFE[id] or 0 end
+		local stufe = UnitLevel("player")
+		if not Geheim(stufe) and type(stufe) == "number" and stufe > 0 and ab > stufe then return false end
 		local fn = (C_Item and C_Item.IsUsableItem) or IsUsableItem
 		if not fn then return true end
 		local ok, usable = pcall(fn, id)
@@ -1528,13 +1538,13 @@ do
 
 		-- Heiltrank: immer da (Andreas, 3 Dez 2026); ohne Trank grau mit rotem Rand.
 		-- Im Kampf nicht grau, wenn bereit
-		local tid, tirgend = BesterTrank()
+		-- 18 Dez 2026 (Andreas): nur ein Trank, den du auch trinken kannst; zu hohe zählen nicht
+		local zeigen = BesterTrank()
 		trank:Show()
-		if tid or tirgend then
-			local zeigen = tid or tirgend
+		if zeigen then
 			trank.bild:SetTexture((GetItemIconFn and GetItemIconFn(zeigen)) or BILD_TRANK)
 			local rest = TrankSperre(zeigen)
-			local bereit = tid ~= nil and rest <= 0
+			local bereit = rest <= 0
 			trank.bild:SetDesaturated(not bereit)
 			trank:SetAlpha(bereit and 1 or 0.7)
 			RandFarbe(trank, bereit)
@@ -1557,16 +1567,16 @@ do
 
 		-- Manatrank (nur Klassen mit Mana); seit 5 Dez 2026 immer da wie der Heiltrank,
 		-- ohne Trank grau mit rotem Rand. Teilt sich die Abklingzeit mit dem Heiltrank
-		local mid, mirgend = nil, nil
+		local mid
 		local manaGeht = ManaGeht()
 		if manaGeht ~= Vorrat.manaLayout and not ImKampf() then
 			Vorrat.manaLayout = manaGeht
 			if Layout then Layout() end
 		end
-		if manaGeht then mid, mirgend = BesterManatrank() end
+		if manaGeht then mid = BesterManatrank() end
 		if not manaGeht then
 			manaK:Hide()
-		elseif not (mid or mirgend) then
+		elseif not mid then
 			Fluessig(manaK, "mana", 0, 120, false)
 			manaK:Show()
 			manaK.bild:SetTexture(BILD_MANA)
@@ -1576,10 +1586,10 @@ do
 			manaK.text:SetText("")
 		else
 			manaK:Show()
-			local zeigen = mid or mirgend
+			local zeigen = mid
 			manaK.bild:SetTexture((GetItemIconFn and GetItemIconFn(zeigen)) or BILD_MANA)
 			local rest = TrankSperre(zeigen)
-			local bereit = mid ~= nil and rest <= 0
+			local bereit = rest <= 0
 			manaK.bild:SetDesaturated(not bereit)
 			manaK:SetAlpha(bereit and 1 or 0.7)
 			RandFarbe(manaK, bereit)

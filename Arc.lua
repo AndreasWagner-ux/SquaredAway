@@ -503,7 +503,10 @@ do
 		end
 	end
 	local text = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	text:SetPoint("TOP", p, "BOTTOM", 0, -3)
+	-- one word per line, right-aligned: the last letter stands below the dot and the
+	-- text grows to the left, away from the arcs (Andreas, 18 Dec 2026)
+	text:SetPoint("TOPRIGHT", p, "BOTTOM", 4, -3)
+	text:SetJustifyH("RIGHT")
 	p:Hide()
 
 	-- true / false / nil (unknown, not learned, no ranged weapon)
@@ -556,7 +559,9 @@ do
 		end
 		local treffer, bekannt
 		for _, id in ipairs(liste) do
-			local name = (not WAFFE[id] or HatWaffe(WAFFE[id])) and SpellName(id) or nil
+			-- the name of the rank you use (German: "Göttliche Pein", not "Heilige Pein")
+			local hoch = Arc.HoechsterRang and Arc.HoechsterRang(id) or id
+			local name = (not WAFFE[id] or HatWaffe(WAFFE[id])) and SpellName(hoch) or nil
 			local r = InRange(name)
 			if r ~= nil then bekannt = bekannt or name end
 			if r then treffer = name; break end
@@ -570,7 +575,7 @@ do
 		local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
 		if treffer then
 			t:SetVertexColor(0.2, 1, 0.2, 1)
-			text:SetText("|cff40ff40" .. treffer .. "|r")
+			text:SetText("|cff40ff40" .. (treffer:gsub(" +", "\n")) .. "|r")
 		else
 			t:SetVertexColor(1, 0.2, 0.2, 1)
 			text:SetText("|cffff4040" .. (Nah() and L["too close"] or L["too far"]) .. "|r")

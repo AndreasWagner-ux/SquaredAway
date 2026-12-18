@@ -431,6 +431,10 @@ Arc.ZauberTooltip = ZauberTooltip
 -- Returns id, rank; rank is nil when the book gives none (then cast by name as before).
 do
 	local buch, gelesen = {}, nil
+	-- 18 Dec 2026 (Andreas): in the German client rank 1 of Smite has another name ("Heilige
+	-- Pein", from rank 2 on "Göttliche Pein"), so the name alone does not find the higher rank
+	local GRUPPE = {}
+	for _, id in ipairs({ 585, 591, 598, 984, 1004, 6060, 10933, 10934 }) do GRUPPE[id] = "smite" end
 	local function RangVon(id)
 		local fn = (C_Spell and C_Spell.GetSpellSubtext) or GetSpellSubtext
 		if not fn then return 0 end
@@ -451,7 +455,7 @@ do
 					local id = ok and type(it) == "table" and it.spellID
 					if id and not Geheim(id) and not it.isPassive
 						and ((IsPlayerSpell and IsPlayerSpell(id)) or (IsSpellKnown and IsSpellKnown(id))) then
-						local name, rang = SpellName(id), RangVon(id)
+						local name, rang = GRUPPE[id] or SpellName(id), RangVon(id)
 						if name and not Geheim(name) and rang > 0 and (not neu[name] or rang > neu[name].rang) then
 							neu[name] = { id = id, rang = rang }
 						end
@@ -468,7 +472,7 @@ do
 			gelesen = GetTime()
 			pcall(Lesen)
 		end
-		local name = SpellName(id)
+		local name = GRUPPE[id] or SpellName(id)
 		local b = name and not Geheim(name) and buch[name]
 		if b then return b.id, b.rang end
 		return id

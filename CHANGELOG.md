@@ -1,5 +1,31 @@
 # Changelog
 
+## Version 0.4.7
+
+### English
+
+**Changed**
+- **Power Word: Shield:** once you can cast a new shield on yourself, the rest of the arc and the seconds turn green.
+- **Range dot:** long spell names stand one word per line below the dot and no longer run into the arcs. The dot shows the name of the highest rank you know.
+
+**Fixed**
+- The healing and mana potion icons only show potions your character can use. If you only carry potions for a higher level, the icon is grey with a red border.
+- German client: "Heilige Pein" (rank 1) and "Göttliche Pein" (rank 2 and up) are recognised as the same spell.
+
+A `/reload` is enough after updating from 0.4.6.
+
+### Deutsch
+
+**Geändert**
+- **Machtwort: Schild:** Sobald du dir einen neuen Schild geben kannst, werden der restliche Bogen und die Sekunden grün.
+- **Reichweite-Punkt:** Lange Zaubernamen stehen mit einem Wort pro Zeile unter dem Punkt und ragen nicht mehr in die Bögen. Der Punkt zeigt den Namen des höchsten Rangs, den du kennst.
+
+**Behoben**
+- Die Icons für Heiltrank und Manatrank zeigen nur noch Tränke, die dein Charakter benutzen kann. Hast du nur Tränke für eine höhere Stufe, ist das Icon grau mit rotem Rand.
+- Heilige Pein (Rang 1) und Göttliche Pein (ab Rang 2) werden als derselbe Zauber erkannt.
+
+Nach dem Update von 0.4.6 reicht ein `/reload`.
+
 ## Version 0.4.6
 
 ### English

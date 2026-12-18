@@ -475,6 +475,11 @@ do
 				if gefunden then Variante(e, gefunden.name, gefunden.vonMir) end
 				if gefunden and gefunden.ende and gefunden.ende > 0 then
 					e.ende = gefunden.ende
+					-- after /reload the 15 s are not known any more: count them from the buff
+					if e.sperre and not e.cdEnde and (gefunden.dauer or 0) > 0 then
+						local frei = gefunden.ende - gefunden.dauer + e.sperre
+						if frei > jetzt then e.cdEnde, e.cdDauer = frei, e.sperre end
+					end
 					-- this run's real length (Read Ley Line: 15 s or much longer at a ley line)
 					e.laufDauer = (gefunden.dauer and gefunden.dauer > 0) and gefunden.dauer or nil
 					if gefunden.dauer and gefunden.dauer > 0 then
@@ -774,6 +779,12 @@ do
 				local bereitRand = e.randWennBereit and rest == 0 and cdRest == 0
 				local zeigen = db.ziehen or rest > 0 or cdRest > 0 or kampf or fehltRuhig or bereitRand
 				local r, g, b = e.farbe[1], e.farbe[2], e.farbe[3]
+				-- 18 Dec 2026 (Andreas): the shield still holds, but a new one is possible again:
+				-- the rest of the arc and the seconds turn green (not when mana is missing)
+				if e.sperre and rest > 0 and cdRest == 0 then
+					local kann, unklar = Wirkbar(e)
+					if kann or unklar then r, g, b = GRUEN[1], GRUEN[2], GRUEN[3] end
+				end
 				if not zeigen then
 					-- known but idle: a faint grey line keeps the arc's place (8 Dec 2026)
 					for _, t in ipairs(e.bogen) do t:Show(); t:SetVertexColor(0.25, 0.25, 0.25, A(0.35)) end
