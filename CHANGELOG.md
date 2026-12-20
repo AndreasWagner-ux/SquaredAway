@@ -1,5 +1,33 @@
 # Changelog
 
+## Version 0.4.8
+
+### English
+
+**New**
+- **Badge in the settings:** the armor your class learns later stands at the end of the line with its level, for example "from level 40: Mail". From level 40 on it says "now at the class trainer" until you have learned it.
+- In the addon list, Squared Away has an icon and stands under the heading "Nexus - Addons for work and play".
+
+**Fixed**
+- Buffs from a campfire could be taken for a food buff. Buffs learned that way are forgotten once.
+
+The shaman's weapon imbue is now tested in the game.
+
+A `/reload` is enough after updating from 0.4.7.
+
+### Deutsch
+
+**Neu**
+- **Badge im Setup:** Die Rüstung, die deine Klasse später lernt, steht am Ende der Zeile mit ihrer Stufe, zum Beispiel "ab Stufe 40: Schwere Rüstung". Ab Stufe 40 steht dort "jetzt beim Klassenlehrer", bis du sie gelernt hast.
+- In der Addon-Liste hat Squared Away ein Icon und steht unter der Überschrift "Nexus - Addons for work and play".
+
+**Behoben**
+- Buffs vom Lagerfeuer konnten als Essens-Buff gelten. So gemerkte Buffs werden einmal vergessen.
+
+Der Waffenzauber des Schamanen ist jetzt im Spiel getestet.
+
+Nach dem Update von 0.4.7 reicht ein `/reload`.
+
 ## Version 0.4.7
 
 ### English

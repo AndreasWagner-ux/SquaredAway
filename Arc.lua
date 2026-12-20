@@ -1008,9 +1008,10 @@ ev:SetScript("OnEvent", function(self, event, a1, a2, a3)
 		Arc.SetzeDB(db)
 		-- 0.20.1: learned food buffs could contain scroll buffs; forget them
 		-- once, they are learned again at the next meal
-		if (db.essenBuffsV or 1) < 2 then
+		-- 20 Dec 2026: the same once more, for camp buffs learned as food
+		if (db.essenBuffsV or 1) < 3 then
 			db.essenBuffs = nil
-			db.essenBuffsV = 2
+			db.essenBuffsV = 3
 		end
 		local geladen = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
 		if geladen and geladen("SiegelBogen") then
@@ -1994,18 +1995,28 @@ do
 				if Gelernt(daten[sub]) then gelernt[sub], irgendeins = true, true end
 			end
 			if klasseID == 4 then gelernt[1] = true end -- everyone wears cloth
-			local t, offen = {}, false
+			local t, offen, ende = {}, false, nil
 			for _, sub in ipairs(folge) do
 				if gelernt[sub] or kann[sub] then
 					-- the game said nothing at all: do not claim that something is missing
 					local weiss = gelernt[sub] or not irgendeins
+					-- the armor a class learns later: mail (hunter, shaman) or plate (warrior, paladin),
+					-- both from level 40 (class trainer data in NexusDB, 20 Dec 2026)
+					local spaeter = klasseID == 4 and (sub == 4 or (sub == 3 and (klasse == "HUNTER" or klasse == "SHAMAN")))
+					local stufe = UnitLevel("player") or 1
 					-- then only the level tells: the heaviest armor comes at 40
-					if not gelernt[sub] and klasseID == 4 and (UnitLevel("player") or 1) < 40
-						and (sub == 4 or (sub == 3 and (klasse == "HUNTER" or klasse == "SHAMAN"))) then weiss = false end
+					if not gelernt[sub] and spaeter and stufe < 40 then weiss = false end
 					if not weiss then offen = true end
-					t[#t + 1] = (weiss and "|cffffffff" or "|cff7a7a7a") .. Name(klasseID, sub, daten[sub][3]) .. "|r"
+					local text = (weiss and "|cffffffff" or "|cff7a7a7a") .. Name(klasseID, sub, daten[sub][3]) .. "|r"
+					if spaeter and not weiss then
+						-- last in the line and the level in front: clear that only this one is meant
+						ende = "|cffffd100" .. (stufe < 40 and L["from level %d:"]:format(40) or L["now at the class trainer:"]) .. "|r " .. text
+					else
+						t[#t + 1] = text
+					end
 				end
 			end
+			if ende then t[#t + 1] = ende end
 			return table.concat(t, ", "), offen
 		end
 		local kannText = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")

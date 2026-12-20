@@ -171,7 +171,15 @@ do
 		end
 		-- Only right after eating: the last thing used must be food, not a scroll
 		-- or elixir (a scroll taken just after eating is not a food buff).
-		if db and gegessenUm and GetTime() - gegessenUm < 60 and db.letztesEssen
+		-- 20 Dec 2026: camp buffs (an hour long, after a minute of sitting at a campfire) were
+		-- learned as food too. A food buff comes after about 10 seconds of eating; nothing is
+		-- learned near a campfire, or when the meal already brought the normal "Well Fed".
+		local lernen = true
+		for _, a in ipairs(liste) do
+			local l = type(a.name) == "string" and not Geheim(a.name) and a.name:lower() or ""
+			if l == "satt" or l == "well fed" or l:find("lagerfeuer", 1, true) or l:find("campfire", 1, true) then lernen = false end
+		end
+		if lernen and db and gegessenUm and GetTime() - gegessenUm < 25 and db.letztesEssen
 			and benutzt and benutzt.art == "essen" then
 			for _, a in ipairs(liste) do
 				if a.spell and a.vonMir and not vorherBuffs[a.spell] and (a.dauer or 0) >= 300

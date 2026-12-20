@@ -478,6 +478,8 @@ if locale == "deDE" then
     L["Weapons"] = "Waffen"
     L["Armor and weapons"] = "Rüstung und Waffen"
     L["grey: not learned yet"] = "grau: noch nicht gelernt"
+    L["from level %d:"] = "ab Stufe %d:"
+    L["now at the class trainer:"] = "jetzt beim Klassenlehrer:"
     L["White: this character can use it now. Grey: your class can still learn it, weapons from a weapon master, armor from your class trainer."] = "Weiß: Das kann dieser Charakter jetzt benutzen.\n\nGrau: Das kann deine Klasse noch lernen, Waffen beim Waffenmeister, Rüstung beim Klassenlehrer."
     L["In combat a click uses what was set before the fight."] = "Im Kampf benutzt ein Klick das, was vor dem Kampf eingestellt war."
     L["In combat the icons turn grey but stay clickable."] = "Im Kampf werden die Icons grau, bleiben aber anklickbar."
