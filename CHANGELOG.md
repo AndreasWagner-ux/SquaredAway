@@ -1,5 +1,41 @@
 # Changelog
 
+## Version 0.4.9
+
+New file: restart the game once, a `/reload` is not enough.
+
+### English
+
+**New for the shaman**
+- **Totems:** one icon per element in the upper right, with the time left. Grey when none is standing. A click sets up the totem of this element you used last.
+- **Totem in reach:** while a totem stands, a piece at the bottom closes the outer arc and shows the distance to the nearest one. Green: it reaches you. Yellow: near the edge (30 yards). Red: too far away. In dungeons the game tells no distance, there it often stays off.
+
+**New**
+- Distances in metres instead of yards (switch in the settings, for totems and the leyline arrow).
+
+**Fixed**
+- Lightning Shield stayed on the arc after its orbs were used up. It now goes away at once, also in combat. If several buffs change at the same moment, the count can be off until the fight is over.
+- Items in the fifth bag (reagent bag) were not found.
+
+Tested in the game with earth totems. Fire, water and air totems are not tested yet.
+
+### Deutsch
+
+Neue Datei: Spiel einmal ganz neu starten, ein `/reload` reicht nicht.
+
+**Neu für den Schamanen**
+- **Totems:** Ein Icon pro Element oben rechts, mit Restzeit. Grau, wenn keins steht. Ein Klick stellt das zuletzt benutzte Totem dieses Elements wieder auf.
+- **Totem in Reichweite:** Solange ein Totem steht, schließt ein Stück unten den äußeren Bogen und zeigt die Entfernung zum nächsten Totem. Grün: Es erreicht dich. Gelb: kurz vor der Grenze (30 Yards). Rot: zu weit weg. In Dungeons verrät das Spiel keinen Abstand, dort bleibt es oft aus.
+
+**Neu**
+- Entfernungen in Metern statt Yards (Schalter im Setup, für Totems und den Leylinien-Pfeil).
+
+**Behoben**
+- Der Blitzschlagschild blieb am Bogen, obwohl die Kugeln aufgebraucht waren. Jetzt verschwindet er sofort, auch im Kampf. Ändern sich mehrere Buffs im selben Moment, kann die Zählung bis zum Ende des Kampfes danebenliegen.
+- Gegenstände in der fünften Tasche (Reagenzientasche) wurden nicht gefunden.
+
+Im Spiel getestet mit Erdtotems. Feuer-, Wasser- und Lufttotems sind noch nicht getestet.
+
 ## Version 0.4.8
 
 ### English

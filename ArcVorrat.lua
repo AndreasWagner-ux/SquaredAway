@@ -353,7 +353,7 @@ do
 		local numSlots = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
 		local itemID = (C_Container and C_Container.GetContainerItemID) or GetContainerItemID
 		if not numSlots or not itemID then return ids end
-		for bag = 0, 4 do
+		for bag = 0, ns.LAST_BAG do
 			for slot = 1, numSlots(bag) or 0 do
 				local id = itemID(bag, slot)
 				if id and not Geheim(id) then ids[id] = true end

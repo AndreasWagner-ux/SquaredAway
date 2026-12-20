@@ -443,8 +443,7 @@ Update = function()
     icon:SetDesaturated(false)
     local dx, dy = target.wx - px, target.wy - py
     local yards = sqrt(dx * dx + dy * dy)
-    local units = SquaredAwayDB and SquaredAwayDB.units
-    dist:SetText(units == "m" and (floor(yards * 0.9144 + 0.5) .. " m") or (floor(yards + 0.5) .. " yd"))
+    dist:SetText(ns.Meter() and (floor(yards * 0.9144 + 0.5) .. " m") or (floor(yards + 0.5) .. " yd"))
     if left and left > 0 then
         label:SetText(L[Kind().key == "LeyLines" and "Attuned: %d min" or "Charged: %d min"]:format(math.ceil(left / 60)))
     else

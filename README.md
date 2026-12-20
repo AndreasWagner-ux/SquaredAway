@@ -35,6 +35,7 @@ The icons sit on fixed places around the arcs, the same for every class. Slot 1 
 |---|---|
 | Lower left (from 7 o'clock up) | Class icons in arc order (hunter: ammo, aspect, pet; paladin: seal, aura, blessing; warrior: Battle Shout; druid: Mark of the Wild, Thorns; mage: armor spell, Arcane Intellect; priest: Fortitude, Inner Fire, Divine Spirit, Shield; warlock: demon armor, demon; shaman: weapon imbue, shield), then your race ability (Elune's Light, Blood Fury, Berserking, Eureka!, Read Leyline) |
 | Upper left (from 9 o'clock up) | Weapon, food, armor kits, stat buffs, hearthstone |
+| Upper right (from 3 o'clock up) | Shaman: earth, fire, water and air totem. Empty for other classes |
 | Lower right (from 5 o'clock up) | Bandage, healing potion, mana potion (classes with mana), heals (druid: Healing Touch, Rejuvenation; paladin: Holy Light, Flash of Light; priest: Heal, Renew; shaman: Healing Wave, Lesser Healing Wave), windstone (Skyborne) always last. No empty slots here: what your character does not have (or what you switch off) gives up its place |
 
 All icons line up on an invisible ring just outside the arcs, so the gaps are even.
@@ -45,6 +46,10 @@ All icons line up on an invisible ring just outside the arcs, so the gaps are ev
 - **Power Word: Shield (priest):** yellow seconds while it is on you, red seconds when it is gone and you cannot be shielded again yet. A green border means you can cast a new one now, also while the old one still holds.
 - **Demon (warlock):** a click summons the demon you used last, or heals it with Health Funnel. Without a demon the number shows your Soul Shards.
 - **Weapon imbue and shield (shaman):** coloured by the spell, a click casts the one you used last.
+- **Lightning Shield (shaman):** goes away as soon as its three orbs are used up, also in combat. The game does not say in combat which buff ended, so Squared Away counts the orbs; if it miscounts, it is right again after the fight.
+- **Totems (shaman):** one icon per element once you know a totem of it, with the time left. Grey when none is standing or it was destroyed. A click sets up the one you used last.
+- **Totem in reach (shaman):** while a totem stands, a piece at the bottom closes the outer arc and shows the distance to the nearest one. Green = a totem that protects, heals or strengthens you reaches you, yellow = near the edge (30 yards), red = too far away. In dungeons the game tells no distance, there it often stays off. Switch in the settings.
+- **Yards or metres:** the distances to totems and leylines can be shown in metres. Switch in the settings.
 - **Weapon:** shows your sharpening stone or weightstone with minutes left, and your weapon skill (yellow while it rises, green when it is at the maximum).
 - **Conjured water (mage):** in the upper left right after the food, once you know Conjure Water. Shows how much you carry, red border below 5. Left-click drinks the best one, right-click conjures new water.
 - **Conjured food (mage):** right after the water, once you know Conjure Food. The same: how much you carry, red border below 5, left-click eats, right-click conjures new food.

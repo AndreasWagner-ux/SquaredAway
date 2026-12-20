@@ -8,7 +8,7 @@
 --     hunter: 1 ammo, 2 aspect, 3 pet; warrior: 1 Battle Shout; then Elune's Light
 --   quadrant 2 (left top, from 9 o'clock up): 1 weapon, 2 food, 3 armor kits,
 --     4 stat buffs, 5 hearthstone
---   quadrant 3 (right top, from 3 o'clock up): free for now
+--   quadrant 3 (right top, from 3 o'clock up): the shaman's totems (ArcTotem.lua)
 --   quadrant 4 (right bottom, from 5 o'clock up): 1 bandage, 2 healing potion
 -- A slot keeps its place even when the icon before it is hidden, except in quadrant 4:
 -- there the icons close up (bandage, healing potion, mana, druid heals, windstone last).
@@ -652,6 +652,7 @@ Layout = function()
 	Vorrat.Layout(r)
 	Jaeger.Layout(r)
 	Extra.Layout(r)
+	if Arc.Totem then Arc.Totem.Layout(r) end
 	Ring.Layout(r)
 	Punkt.Setzen(r)
 	Reichweite.Setzen(r)
@@ -681,6 +682,7 @@ local function Zeichnen()
 	local schneide = Schneide()
 	-- Rahmen bleibt sichtbar: Essen, Sets und Werte-Buffs sind immer da
 	Vorrat.Zeichnen()
+	if Arc.Totem then Arc.Totem.Zeichnen() end
 	f:Show()
 	-- 8 Dec 2026 (Andreas): an idle arc stays as a faint grey line, like the druid's
 	for _, t in ipairs(siegelBogen) do if istPaladin then t:Show() else t:Hide() end end
@@ -968,7 +970,7 @@ ev:SetScript("OnEvent", function(self, event, a1, a2, a3)
 		SquaredAwayCharDB = SquaredAwayCharDB or {}
 		local C = SquaredAwayCharDB
 		local GEMEINSAM = { essenBuffs = true, essenBuffsV = true, wertBuffs = true, wertZauber = true,
-			extraDauer = true, extraBuff = true, steinEnchants = true, siegelDauern = true, minimapWinkel = true }
+			extraDauer = true, extraBuff = true, extraErkannt = true, extraKugeln = true, steinEnchants = true, siegelDauern = true, minimapWinkel = true }
 		C.arc = C.arc or {}
 		-- what a character remembers of its own (Andreas, 10 Dec 2026): never taken over from
 		-- the old shared settings, or a new character "last ate" another one's Westfall Stew
@@ -1085,6 +1087,7 @@ ev:SetScript("OnEvent", function(self, event, a1, a2, a3)
 		Vorrat.Verbunden(spellID)
 		Vorrat.Getrunken(spellID)
 		Vorrat.Geheilt(spellID)
+		if Arc.Totem then Arc.Totem.Zauber(spellID) end
 		if not ImKampf() then Vorrat.Gegessen(spellID) end
 		local stein = SteinZuZauber(spellID)
 		if stein then
@@ -1339,6 +1342,11 @@ do
 		KlickKnopf(Extra.Daemon.knopf, function() return Extra.Daemon.Ziel() end, "spell")
 	end
 
+	-- Shaman: the last totem of each element
+	for _, e in ipairs(Arc.Totem and Arc.Totem.liste or {}) do
+		KlickKnopf(e.knopf, function() return Arc.Totem.Ziel(e) end, "spell")
+	end
+
 	-- Elunes Licht, Schlachtruf: Klick wirkt die Fähigkeit
 	for _, e in ipairs(Extra.Eintraege) do
 		KlickKnopf(e.knopf, function()
@@ -1568,6 +1576,9 @@ do
 		-- after the class icons in quadrant 1: Battle Shout, then Elune's Light
 		tinsert(SYMBOLE, { key = e.key, extra = e, q = 1, nr = e.klasse and (9 + e.nr / 10) or (e.key == "ruestung" or e.key == "intelligenz" or e.key == "schlachtruf" or e.key == "mdw" or e.key == "dornen") and 10 or 11, label = L[e.label],
 			frame = function() return e.knopf end })
+	end
+	for _, e in ipairs(Arc.Totem and Arc.Totem.liste or {}) do
+		tinsert(SYMBOLE, { key = e.key, q = 3, nr = e.nr, bild = e.bild, kann = Arc.Totem.Kann, label = L[e.label], frame = function() return e.knopf end })
 	end
 	if Extra.Daemon then
 		tinsert(SYMBOLE, { key = "daemon", q = 1, nr = 9.2, label = L["Demon"], nurDaemon = true, frame = function() return Extra.Daemon.knopf end })
@@ -2073,6 +2084,16 @@ do
 	KSchalter(kBogen, L["Show in dungeons"],
 		function() return db and not db.instanzAus end,
 		function(an) db.instanzAus = (not an) or nil; ns.ArcKlickTreiber() end, L["Off: arcs, icons and the blue dot stay hidden in dungeons and raids. Warnings in the middle of the screen still come."])
+	if Arc.Totem then
+		KSchalter(kBogen, L["Totem in reach"],
+			function() return db and not db.totemSchlussAus end,
+			function(an) db.totemSchlussAus = (not an) or nil end, L["Closes the outer arc at the bottom and shows the distance to the nearest totem. Green: a totem that protects, heals or strengthens you reaches you. Yellow: you are near the edge (30 yards). Red: too far away. In dungeons the game tells no distance, there it often stays off."])
+	end
+	if Arc.Totem or Vorrat.mitWind then -- only they see a distance (totem, leyline arrow)
+		KSchalter(kBogen, L["Distance in metres, not yards"],
+			function() return ns.Meter() end,
+			function(an) SquaredAwayDB.units = an and "m" or "yd" end, L["The unit of all distances. Yards are the game's own unit."])
+	end
 	-- Move / Reset position / Reset icons in one row
 	local knopfReihe = CreateFrame("Frame", nil, fenster)
 	knopfReihe:SetSize(INNEN, 30)
@@ -2324,6 +2345,10 @@ do
 			daemon = L["Your demon. A click summons the one you used last, or heals it with Health Funnel. Without a demon the number shows your Soul Shards."],
 			wzauber = L["Weapon imbue on your main hand with the time left, coloured by the spell. Flashes when it is missing. A click casts the one you used last."],
 			schild = L["Lightning Shield or Water Shield with the time left. Flashes in combat when it is missing or used up. A click casts the one you used last."],
+			terde = L["Totem of this element with the time left, grey when none is standing. A click sets up the one you used last."],
+			tfeuer = L["Totem of this element with the time left, grey when none is standing. A click sets up the one you used last."],
+			twasser = L["Totem of this element with the time left, grey when none is standing. A click sets up the one you used last."],
+			tluft = L["Totem of this element with the time left, grey when none is standing. A click sets up the one you used last."],
 			mana = L["Mana potion: always shown for classes with mana, grey without one. A click drinks it."],
 			wind = L["Windstone (Skyborne): restores health and mana. Shown when you carry a windstone and are on Zephras Isle, the only place it works. While its cooldown runs, wind blows over the icon and calms down. A click uses it."],
 			trank = L["Healing potion: always shown, grey with a red border when you have none. A click drinks it."],

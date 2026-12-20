@@ -104,7 +104,8 @@ local function BuffsLesen()
 			end
 		end
 		liste[#liste + 1] = { name = a.name, ende = a.expirationTime, dauer = a.duration, spell = a.spellId, icon = a.icon, vonMir = vonMir,
-			instanz = not Geheim(a.auraInstanceID) and a.auraInstanceID or nil, index = i }
+			instanz = not Geheim(a.auraInstanceID) and a.auraInstanceID or nil, index = i,
+			anzahl = not Geheim(a.applications) and a.applications or nil }
 	end
 	return liste
 end
@@ -362,7 +363,8 @@ local SYMBOL_KEYS = { "icon", "segen", "siegel", "stein", "essen", "set", "werte
 	"verband", "trank", "mana", "elune", "schlachtruf", "munition", "aspekt", "tier",
 	"blutrausch", "berserker", "eureka", "leyline", "mdw", "dornen", "wind", "reichweite", "heilber", "verjuengung",
 	"hlicht", "lblitz", "pheil", "erneuerung", "welle", "kwelle", "ruestung", "intelligenz", "wasser", "brot",
-	"seele", "ifeuer", "willen", "dhaut", "daemon", "wzauber", "schild", "mwschild" }
+	"seele", "ifeuer", "willen", "dhaut", "daemon", "wzauber", "schild", "mwschild",
+	"terde", "tfeuer", "twasser", "tluft" }
 local function SymboleZurueck()
 	for _, k in ipairs(SYMBOL_KEYS) do db[k .. "X"], db[k .. "Y"] = nil, nil end
 end
@@ -400,6 +402,13 @@ Arc.BOGEN_WINKEL = BOGEN_WINKEL
 Arc.Print = Print
 Arc.Test = Test
 Arc.Geheim = Geheim
+-- metres or yards (20 Dec 2026): your choice here, otherwise what you chose in Fieldkit or Where to Train?
+function ns.Meter()
+	local u = SquaredAwayDB and SquaredAwayDB.units
+	if not u and type(FieldkitDB) == "table" and type(FieldkitDB.settings) == "table" then u = FieldkitDB.settings.units end
+	if not u and type(WhereToTrainDB) == "table" and type(WhereToTrainDB.settings) == "table" then u = WhereToTrainDB.settings.units end
+	return u == "m"
+end
 Arc.A = A
 Arc.ImKampf = ImKampf
 Arc.InInstanz = InInstanz

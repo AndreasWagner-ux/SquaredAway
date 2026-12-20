@@ -7,6 +7,9 @@
 
 local ADDON, ns = ...
 
+-- Number of the last bag you carry: Forever has a fifth bag slot, for crafting materials (20 Dec 2026)
+ns.LAST_BAG = Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag or 4
+
 -- Which stats count for the stat buffs icon (scroll or elixir per stat), the tooltip words that
 -- identify them (English, German), and class buffs that already cover the
 -- stat (a scroll would not stack with them).

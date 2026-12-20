@@ -119,7 +119,7 @@ do
 		--   nr        place among the class icons (1 = outer arc)
 		--   stufe     level the spell comes at; until it is learned the arc is a faint grey line
 		--   fremd     can be cast on other players: only a buff really on you counts
-		--   ladungen  used up by hits: watched in combat too (NochDa)
+		--   ladungen  used up by hits: watched in combat too (Extra.AuraImKampf); kugelnVoll = how many after a cast
 		--   varianten one arc for several spells, colour per spell; a click casts the last one
 		--   waffe     sits on the main hand weapon, not in the buff list
 		-------------------------------------------------------------------
@@ -173,7 +173,7 @@ do
 			warnText = T("No weapon imbue!"), bild = "Interface\\Icons\\Spell_Nature_RockBiter",
 		},
 		{
-			key = "schild", stufe = 8, klasse = "SHAMAN", nr = 2, ladungen = true, label = "Elemental shield",
+			key = "schild", stufe = 8, klasse = "SHAMAN", nr = 2, ladungen = true, kugelnVoll = 3, label = "Elemental shield",
 			namen = { "lightning shield" },
 			varianten = {
 				{ ids = { 10432, 10431, 8134, 945, 905, 325, 324 }, farbe = { 0.4, 0.6, 1 } }, -- Lightning Shield
@@ -470,8 +470,22 @@ do
 						end
 					end
 				end
-				e.instanz, e.instanzKampf = gefunden and gefunden.instanz or nil, nil
-				if gefunden then e.warDa = true end
+				e.instanz = gefunden and gefunden.instanz or nil
+				if e.ladungen and gefunden then
+					-- 0 = the game gives no number: keep the own count, or start full
+					if (gefunden.anzahl or 0) > 1 or (gefunden.anzahl == 1 and e.kugelnVoll) then e.kugeln = gefunden.anzahl
+					else e.kugeln = e.kugelnVoll and (e.kugeln or e.kugelnVoll) or nil end
+					if e.kugeln and e.kugeln > ((db.extraKugeln or {})[e.key] or 0) then
+						db.extraKugeln = db.extraKugeln or {}
+						db.extraKugeln[e.key] = e.kugeln
+					end
+				end
+				if gefunden then
+					e.warDa = true
+					-- this buff can be found in the list: from now on a missing one is really gone
+					db.extraErkannt = db.extraErkannt or {}
+					db.extraErkannt[e.key] = true
+				end
 				if gefunden then Variante(e, gefunden.name, gefunden.vonMir) end
 				if gefunden and gefunden.ende and gefunden.ende > 0 then
 					e.ende = gefunden.ende
@@ -490,8 +504,10 @@ do
 					-- 17 Dec 2026: cast on somebody else, it is not on you
 					e.ende = nil
 					if e.sperre and not e.warDa then e.cdEnde = nil end
-				elseif e.gewirktUm and e.ende and e.ende > jetzt and not (db.extraBuff and db.extraBuff[e.key]) then
+				elseif e.gewirktUm and e.ende and e.ende > jetzt and (jetzt - e.gewirktUm < 1
+					or not (db.extraBuff and db.extraBuff[e.key]) and not (db.extraErkannt and db.extraErkannt[e.key])) then
 					-- Buff noch nicht sicher erkannt: die selbst gezählte Zeit behalten
+					-- (20 Dec 2026, Andreas: Lightning Shield ran on after its three orbs were used up)
 				else
 					e.ende = nil
 				end
@@ -509,9 +525,8 @@ do
 				if e.fremd and ImKampf() and UnitExists("target") and not UnitIsUnit("target", "player")
 					and UnitIsFriend("player", "target") then return true end
 				Variante(e, name, true)
-				-- cast again while it is still on you: the game may keep the old number
-				e.instanzAlt = ImKampf() and (e.instanz or e.instanzAlt) or nil
-				e.instanz, e.instanzKampf = nil, nil
+				e.instanz = nil
+				if e.ladungen then e.kugeln = math.max((db.extraKugeln or {})[e.key] or 0, e.kugelnVoll or 0); if e.kugeln == 0 then e.kugeln = nil end end
 				-- length changes per cast (Read Ley Line): start with the short one, the buff check corrects it
 				local dauer = (not e.dauerWechselt and db.extraDauer and db.extraDauer[e.key]) or e.ersatzDauer
 				e.laufDauer = nil
@@ -578,69 +593,37 @@ do
 		end
 	end
 
-	-- A buff with charges (Inner Fire, Lightning Shield) can be used up in combat, where its
-	-- data is secret. The game still tells whether the buff from before the fight exists.
-	-- Only trusted when it was found at least once in this fight.
-	local function NochDa(e)
-		if not e.instanz or not (C_UnitAuras and C_UnitAuras.GetAuraDataByAuraInstanceID) then return end
-		if e.instanzZeit and GetTime() - e.instanzZeit < 0.25 then return end
-		e.instanzZeit = GetTime()
-		local ok, a = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, "player", e.instanz)
-		if not ok then return end
-		if Geheim(a) or a ~= nil then
-			e.instanzKampf = true
-		elseif e.instanzKampf then
-			e.ende, e.instanz, e.instanzKampf = nil, nil, nil
-		end
+	-------------------------------------------------------------------
+	-- A buff with charges (Lightning Shield, Inner Fire) used up in combat (20 Dec 2026, Andreas).
+	-- There the game hides which buff a UNIT_AURA is about, even its number, and every question
+	-- about your buffs is refused. It does tell whether something is new, changed or gone. A log
+	-- of four shields showed the same trace each time: changed, changed, gone = three orbs. So:
+	-- count the changes, and when only one charge is left, the next buff that goes is this one.
+	-- Blizzard's own buff bar tells how many buffs there are: a debuff that ends does not count.
+	-------------------------------------------------------------------
+	local function Etwas(v) return Geheim(v) or (type(v) == "table" and next(v) ~= nil) or false end
+	local function BuffZahl()
+		local l = _G.BuffFrame and _G.BuffFrame.auraInfo
+		if Geheim(l) or type(l) ~= "table" then return end
+		return #l
 	end
-
-	-- Cast during the fight (17 Dec 2026, Andreas: the shield's yellow seconds ran on after it
-	-- was used up): names are secret there, but UNIT_AURA brings the instance number of every
-	-- new aura. The only new buff right around the cast is ours. Several new buffs at once:
-	-- no guess, then the time alone counts as before.
-	local neueBuffs = {} -- instance number -> time
-	local function Hilfreich(id, a)
-		if type(a) == "table" and not Geheim(a.isHelpful) and a.isHelpful ~= nil then return a.isHelpful end
-		local fn = C_UnitAuras and C_UnitAuras.IsAuraFilteredOutByInstanceID
-		if fn then
-			local ok, raus = pcall(fn, "player", id, "HELPFUL")
-			if ok and not Geheim(raus) then return not raus end
-		end
-		return true
-	end
-	local function Zuordnen()
-		local jetzt = GetTime()
-		for id, t in pairs(neueBuffs) do if jetzt - t > 1 then neueBuffs[id] = nil end end
-		for _, e in ipairs(LISTE) do
-			if e.ladungen and e.ende and not e.instanz and e.gewirktUm and jetzt - e.gewirktUm < 1 then
-				local treffer, zahl = nil, 0
-				for id, t in pairs(neueBuffs) do
-					if math.abs(t - e.gewirktUm) < 0.5 then treffer, zahl = id, zahl + 1 end
-				end
-				if zahl == 1 and jetzt - e.gewirktUm > 0.5 then
-					e.instanz, e.instanzKampf, e.instanzAlt = treffer, true, nil
-				elseif zahl == 0 and e.instanzAlt and jetzt - e.gewirktUm > 0.5 then
-					e.instanz, e.instanzKampf, e.instanzAlt = e.instanzAlt, nil, nil
-				end
-			end
-		end
-	end
+	local zahlVorher -- as of the last drawing, so from before the message
 	function Extra.AuraImKampf(info)
 		if Geheim(info) or type(info) ~= "table" then return end
-		if not Geheim(info.addedAuras) and type(info.addedAuras) == "table" then
-			for _, a in ipairs(info.addedAuras) do
-				local id = not Geheim(a) and type(a) == "table" and a.auraInstanceID
-				if id and not Geheim(id) and Hilfreich(id, a) then neueBuffs[id] = GetTime() end
-			end
-		end
-		if not Geheim(info.removedAuraInstanceIDs) and type(info.removedAuraInstanceIDs) == "table" then
-			for _, id in ipairs(info.removedAuraInstanceIDs) do
-				if not Geheim(id) then
-					neueBuffs[id] = nil
-					for _, e in ipairs(LISTE) do
-						if e.instanzAlt == id then e.instanzAlt = nil end
-						if e.ladungen and e.instanz == id then e.ende, e.instanz, e.instanzKampf = nil, nil, nil end
-					end
+		local jetzt = GetTime()
+		local neu, anders, weg = Etwas(info.addedAuras), Etwas(info.updatedAuraInstanceIDs), Etwas(info.removedAuraInstanceIDs)
+		for _, e in ipairs(LISTE) do
+			-- right after the cast the changes come from the cast itself
+			if e.ladungen and e.kugeln and e.ende and not (e.gewirktUm and jetzt - e.gewirktUm < 0.5) then
+				if anders then e.kugeln = math.max(1, e.kugeln - 1) end
+				Arc.Test(("%s: %s, noch %d"):format(e.label, weg and "etwas ist weg" or anders and "etwas hat sich geändert" or "etwas ist neu", e.kugeln))
+				if weg and e.kugeln <= 1 then
+					local vor, ende = zahlVorher, e.ende
+					C_Timer.After(0.2, function()
+						local nach = BuffZahl()
+						if e.ende ~= ende or (vor and nach and nach >= vor and not neu) then return end
+						e.ende, e.instanz, e.kugeln = nil, nil, nil
+					end)
 				end
 			end
 		end
@@ -758,9 +741,8 @@ do
 		local jetzt = GetTime()
 		local kampf = ImKampf()
 		WaffeLesen()
-		if kampf then Zuordnen() end
+		zahlVorher = BuffZahl()
 		for _, e in ipairs(LISTE) do
-			if kampf and e.ladungen and e.ende then NochDa(e) end
 			if not e.spell then
 				-- 17 Dec 2026 (Andreas): not learned yet: faint grey line, like an idle arc
 				for _, t in ipairs(e.bogen) do

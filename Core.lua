@@ -271,7 +271,7 @@ end
 local function ScanBags()
     local numSlots = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
     local itemID = (C_Container and C_Container.GetContainerItemID) or GetContainerItemID
-    for bag = 0, 4 do
+    for bag = 0, ns.LAST_BAG do
         for slot = 1, (numSlots(bag) or 0) do
             local id = itemID(bag, slot)
             if id then Classify(id) end
@@ -887,7 +887,7 @@ local function AutoVendor()
     local C = C_Container
     if not C or not C.GetContainerNumSlots then return end
     local list, total = {}, 0
-    for bag = 0, 4 do
+    for bag = 0, ns.LAST_BAG do
         for slot = 1, C.GetContainerNumSlots(bag) or 0 do
             local info = C.GetContainerItemInfo(bag, slot)
             if info and info.quality == 0 and not info.hasNoValue and not info.isLocked then
@@ -2132,7 +2132,7 @@ local function BuildShoppingList()
     do
         local numSlots = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
         local itemID = (C_Container and C_Container.GetContainerItemID) or GetContainerItemID
-        for b = 0, 4 do
+        for b = 0, ns.LAST_BAG do
             for slot = 1, (numSlots(b) or 0) do
                 local id = itemID(b, slot)
                 if id and not bag[id] then bag[id] = GetItemCountFn(id) or 0 end
@@ -2455,7 +2455,7 @@ do
         local want = {}
         for _, l in ipairs((list and list.sell) or {}) do want[l.id] = true end
         local slots, items, copper = {}, 0, 0
-        for bag = 0, 4 do
+        for bag = 0, ns.LAST_BAG do
             for slot = 1, NumSlots(bag) do
                 local id, count = SlotInfo(bag, slot)
                 if id and want[id] and SellPrice(id) > 0 then
