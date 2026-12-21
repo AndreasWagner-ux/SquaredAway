@@ -1,7 +1,7 @@
 -- Squared Away - Leiste.lua
 -- Potions, elixirs and flasks in any action bar fill up with liquid while their cooldown runs,
 -- in the colour of the potion itself (Andreas, 13 Dec 2026). The same liquid as the arc icons
--- (Liquid.lua); the colour comes from TrankFarben.lua (by the icon), else a soft default.
+-- (Liquid.lua); the colour comes from NexusDB (by the icon, see Nexus.lua), else a soft default.
 --
 -- How it works:
 --   * Every Blizzard action button gets a small frame of our own over its icon (built once,

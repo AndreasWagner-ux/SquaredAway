@@ -31,6 +31,11 @@ L["In a dungeon or raid: flashing warning while your pet is not on Passive, so i
 L["Stat buffs from scrolls and elixirs. From other players only Fortitude, Arcane Intellect and Divine Spirit count, because a scroll does not stack with them. A click uses one for the first missing stat."] = "Stat buffs from scrolls and elixirs.\n\nFrom other players only Fortitude, Arcane Intellect and Divine Spirit count, because a scroll does not stack with them. A click uses one for the first missing stat."
 
 if locale == "deDE" then
+    L["NexusDB is too old, please update it."] = "NexusDB ist zu alt, bitte aktualisieren."
+    L["Right-click: choose from all of this kind"] = "Rechtsklick: Auswahl aus allen dieser Art"
+    L["Active, time left: "] = "Aktiv, noch "
+    L["Another imbue is on your weapon. A click replaces it with this one."] = "Eine andere Verzauberung liegt auf der Waffe. Ein Klick ersetzt sie durch diese."
+    L["No imbue on your weapon."] = "Keine Verzauberung auf der Waffe."
     -- icons and tooltips
     L["Well Fed"] = "Satt"
     L["Not Well Fed"] = "Nicht satt"

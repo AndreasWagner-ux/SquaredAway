@@ -11,7 +11,7 @@
 local ADDON, ns = ...
 local L = ns.L or setmetatable({}, { __index = function(_, k) return k end })
 
--- ItemData.lua (generated from ForeverDB) says what each known item is.
+-- NexusDB (data from ForeverDB, see Nexus.lua) says what each known item is.
 -- Build the per-kind ID lists from it.
 ns.ITEMS = ns.ITEMS or {}
 local SEED_KEY = { food = "SEED_FOOD", kit = "SEED_KITS", boost = "SEED_BOOSTS", scroll = "SEED_SCROLLS" }
@@ -3418,7 +3418,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
             frame:SetPoint("CENTER", UIParent, "CENTER", 0, 200)
         end
 
-        -- Items from ItemData.lua: their kind and numbers come from the data,
+        -- Items from NexusDB: their kind and numbers come from the data,
         -- so no tooltip words are needed (works in every client language).
         for id, data in pairs(ns.ITEMS) do
             local info = {}

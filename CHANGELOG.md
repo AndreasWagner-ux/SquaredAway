@@ -1,5 +1,29 @@
 # Changelog
 
+## Version 0.5.0
+
+Squared Away now needs **NexusDB**, the shared database. It is in the zip: copy all folders (`SquaredAway`, `NexusDB` and the `NexusDB_...` folders) to your AddOns folder and restart the game once, a `/reload` is not enough. The files `ItemData.lua` and `TrankFarben.lua` in your old SquaredAway folder are no longer used and can be deleted.
+
+### English
+
+**New for the shaman**
+- **Weapon imbues side by side:** one icon for each imbue you know (Rockbiter, Flametongue, later Frostbrand and Windfury). The one on your weapon is coloured with its time left, the others are grey. A click on an icon puts that imbue on your weapon. All of them get a red frame while there is none on the weapon.
+- **Right-click menu:** a right-click on a totem icon opens a row with every totem of that element you know; the same for the shield. A click there casts it, and from then on the left-click casts it too. Works in combat.
+
+**Changed**
+- Food, armor kits, elixirs, scrolls, stones, ammo, bandages, potions and the potion colours now come from NexusDB. Nothing changes in the game.
+
+### Deutsch
+
+Squared Away braucht jetzt **NexusDB**, die gemeinsame Datenbank. Sie liegt in der Zip: alle Ordner (`SquaredAway`, `NexusDB` und die `NexusDB_...`-Ordner) in deinen AddOns-Ordner kopieren und das Spiel einmal ganz neu starten, ein `/reload` reicht nicht. Die Dateien `ItemData.lua` und `TrankFarben.lua` in deinem alten SquaredAway-Ordner werden nicht mehr gebraucht und können gelöscht werden.
+
+**Neu für den Schamanen**
+- **Waffenverzauberungen nebeneinander:** ein Icon für jede Verzauberung, die du kennst (Felsbeißer, Flammenzunge, später Frostbrand und Windzorn). Die auf deiner Waffe ist farbig mit Restzeit, die anderen sind grau. Ein Klick auf ein Icon legt diese Verzauberung auf die Waffe. Liegt keine auf der Waffe, bekommen alle einen roten Rahmen.
+- **Rechtsklick-Menü:** Ein Rechtsklick auf ein Totem-Icon öffnet eine Reihe mit allen Totems dieses Elements, die du kennst; dasselbe beim Schild. Ein Klick darin wirkt es, und ab dann wirkt es auch der Linksklick. Geht auch im Kampf.
+
+**Geändert**
+- Essen, Rüstungssets, Elixiere, Rollen, Steine, Munition, Verbände, Tränke und die Trankfarben kommen jetzt aus NexusDB. Im Spiel ändert sich dadurch nichts.
+
 ## Version 0.4.9
 
 New file: restart the game once, a `/reload` is not enough.

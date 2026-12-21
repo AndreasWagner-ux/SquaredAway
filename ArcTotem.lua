@@ -3,6 +3,7 @@
 --   standing = coloured, green border, time left; drains at the very end like a buff
 --   none     = grey, no red border and no warning (totems do not stand all the time)
 --   click    = sets up the totem of this element you used last
+--   right-click = menu with every totem of this element you know (Arc.lua, 21 Dec 2026)
 -- The game hides totem data in combat (secret values). There the time counts from your own
 -- cast; how long each totem really lasts is remembered whenever the game shows it.
 -- License: GPL-3.0-or-later
@@ -100,6 +101,21 @@ local function Ziel(e)
 	return e.erster
 end
 Totem.Ziel = Ziel
+
+-- right-click menu (Andreas, 21 Dec 2026): every totem of this element you know, rank 1 each
+-- (the click buttons cast the best rank)
+function Totem.Auswahl(e)
+	local out, da = {}, {}
+	local function Dazu(id)
+		if id and not da[id] and (Kennt(id) or Kennt((Arc.HoechsterRang(id)))) then
+			da[id] = true
+			out[#out + 1] = id
+		end
+	end
+	for _, id in ipairs(e.ids) do Dazu(id) end
+	for id, slot in pairs(db and db.totemPlatz or {}) do if slot == e.slot then Dazu(id) end end
+	return out
+end
 
 local function Uhr(rest)
 	rest = math.ceil(rest)

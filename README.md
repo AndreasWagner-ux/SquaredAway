@@ -123,13 +123,13 @@ Want another language? Copy the German block in `Locales.lua`, translate the rig
 
 ## How it knows items
 
-Squared Away starts with a list of item IDs from ForeverDB.net (food, armor kits, elixirs, scrolls, ammo). Names, icons and level requirements come from the game itself. It also learns new items by itself whenever you hover over an item, visit a vendor or carry something in your bags.
+Squared Away starts with a list of item IDs from ForeverDB.net (food, armor kits, elixirs, scrolls, ammo, bandages, potions), kept in NexusDB, the shared database that comes in the same download. Names, icons and level requirements come from the game itself. It also learns new items by itself whenever you hover over an item, visit a vendor or carry something in your bags.
 
 ## Installation
 
-1. Download `SquaredAway.zip` from the [Releases](https://github.com/AndreasWagner-ux/SquaredAway/releases) page.
-2. Unzip it into your WoW Forever addon folder, so you get `Interface\AddOns\SquaredAway\SquaredAway.toc`.
-3. Start the game (a full restart when you update from 0.30.0 or older).
+1. Download `SquaredAway-x.y.z.zip` from the [Releases](https://github.com/AndreasWagner-ux/SquaredAway/releases) page.
+2. Copy all folders in it (`SquaredAway`, `NexusDB` and the `NexusDB_...` folders) to `World of Warcraft\_forever_\Interface\AddOns\`.
+3. Restart the game. A /reload is not enough when new folders come in.
 
 ## Commands
 
@@ -151,7 +151,7 @@ Found a bug or have an idea? Please open an [issue](https://github.com/AndreasWa
 
 ## Credits
 
-Item data from [ForeverDB.net](https://foreverdb.net). The item ID lists in `ItemData.lua` are generated with `tools/build_data.py` from the ForeverDB API. ForeverDB is not affiliated with Blizzard Entertainment.
+Item data from [ForeverDB.net](https://foreverdb.net), kept in [NexusDB](https://github.com/AndreasWagner-ux/NexusDB). ForeverDB is not affiliated with Blizzard Entertainment.
 
 The Skyborne leyline arrow needs the addon [Skyborne Leyline & Convergence Marker](https://www.curseforge.com/wow/addons/sllcm) by tr0tsky and uses its locations and "last seen" sightings. Squared Away adds only the arrow.
 

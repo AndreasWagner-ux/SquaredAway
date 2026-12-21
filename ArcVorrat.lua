@@ -14,7 +14,7 @@ Arc.Teilen(function(neuDB, neuLayout) db, Layout = neuDB, neuLayout end)
 
 ---------------------------------------------------------------------------
 -- Vorrat: Essen, Rüstungssets, Werte-Buffs, ab 9 Uhr hinter der Waffe
--- Gegenstandsdaten aus ItemData.lua (ForeverDB, wie in SquaredAway)
+-- Gegenstandsdaten aus NexusDB (ForeverDB), siehe Nexus.lua
 ---------------------------------------------------------------------------
 local Vorrat = {}
 do
@@ -652,25 +652,11 @@ do
 
 	-- Verbände (Erste Hilfe): bester Verband in der Tasche, Anzahl, und die
 	-- Sperre "Kürzlich bandagiert" (60 Sek.). Klick legt ihn dir selbst an.
-	-- Bekannte Verbände, schwach nach stark (Heilung)
-	local VERBAENDE = {
-		[1251] = 66,    -- Leinenverband
-		[2581] = 114,   -- Schwerer Leinenverband
-		[3530] = 161,   -- Wollverband
-		[3531] = 301,   -- Schwerer Wollverband
-		[6450] = 400,   -- Seidenverband
-		[6451] = 640,   -- Schwerer Seidenverband
-		[8544] = 800,   -- Magiestoffverband
-		[8545] = 1104,  -- Schwerer Magiestoffverband
-		[14529] = 1360, -- Runenstoffverband
-		[14530] = 2000, -- Schwerer Runenstoffverband
-	}
+	-- Bekannte Verbände (Heilung) aus NexusDB, siehe Nexus.lua
+	local VERBAENDE = ns.VERBAENDE or {}
 	-- First Aid needed to USE a bandage (Classic values, also in Forever; to make it
-	-- you need about twice as much)
-	local VERBAND_SKILL = {
-		[1251] = 1, [2581] = 20, [3530] = 50, [3531] = 75, [6450] = 100,
-		[6451] = 125, [8544] = 150, [8545] = 175, [14529] = 200, [14530] = 225,
-	}
+	-- you need about twice as much), from NexusDB
+	local VERBAND_SKILL = ns.VERBAND_SKILL or {}
 	-- Your First Aid skill (Andreas, 10 Dec 2026: bandages need the profession; WoW
 	-- only says "cannot use this item"). Read like Fieldkit does: the Classic skill
 	-- list, else GetProfessions, else the First Aid spells. Returns the skill (0 when
@@ -754,8 +740,7 @@ do
 	-- 18 Dec 2026 (Andreas): the healing potion icon showed a potion that was still too high,
 	-- IsUsableItem alone does not say so. The game's own item level requirement decides,
 	-- the list (Classic) only helps until the item is loaded.
-	local AB_STUFE = { [858] = 3, [929] = 12, [1710] = 21, [3928] = 35, [13446] = 45,
-		[2455] = 5, [3385] = 14, [3827] = 22, [6149] = 31, [13443] = 41, [13444] = 49 }
+	local AB_STUFE = ns.TRANK_STUFE or {} -- from NexusDB
 	local function Benutzbar(id)
 		local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 		local okInfo, _, _, _, _, ab = pcall(info, id)
@@ -955,23 +940,9 @@ do
 
 	-- Heiltränke: bester Heiltrank in der Tasche, Anzahl, Abklingzeit (2 Min.).
 	-- Klick trinkt ihn, auch im Kampf.
-	local HEILTRAENKE = {
-		[118] = 80,     -- Schwacher Heiltrank
-		[858] = 160,    -- Geringer Heiltrank
-		[929] = 320,    -- Heiltrank
-		[1710] = 520,   -- Großer Heiltrank
-		[3928] = 800,   -- Erstklassiger Heiltrank
-		[13446] = 1400, -- Erheblicher Heiltrank
-	}
+	local HEILTRAENKE = ns.HEILTRAENKE or {} -- from NexusDB: item -> heal
 	-- Manatränke: gleiche Abklingzeit wie Heiltränke (in Classic geteilt)
-	local MANATRAENKE = {
-		[2455] = 160,   -- Schwacher Manatrank
-		[3385] = 320,   -- Geringer Manatrank
-		[3827] = 520,   -- Manatrank
-		[6149] = 800,   -- Großer Manatrank
-		[13443] = 1200, -- Erstklassiger Manatrank
-		[13444] = 1800, -- Erheblicher Manatrank
-	}
+	local MANATRAENKE = ns.MANATRAENKE or {} -- from NexusDB: item -> mana
 	-- classes that use mana get the mana potion icon (quadrant 4, slot 3)
 	local MANA_KLASSEN = { MAGE = true, PRIEST = true, WARLOCK = true, PALADIN = true,
 		SHAMAN = true, DRUID = true, HUNTER = true }

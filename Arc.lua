@@ -1207,7 +1207,10 @@ do
 	-- (Andreas, 4 Dez 2026). Nicht bei Rüstungsset und Stein (zielen auf einen
 	-- Ausrüstungsplatz) und nicht beim Tier (Tier heilen braucht das Tier).
 	-- zweit (10 Dec 2026): optional function giving a spell for the right mouse button
-	local function KlickKnopf(symbol, ziel, art, einheit, zweit)
+	-- auswahl (21 Dec 2026): optional function giving all spells of this kind, for the
+	-- right-click menu (see Menue below); not together with zweit
+	local Menue -- set further down
+	local function KlickKnopf(symbol, ziel, art, einheit, zweit, auswahl)
 		art = art or "item"
 		local b = CreateFrame("Button", nil, huelle, "SecureActionButtonTemplate")
 		b:SetFrameStrata(symbol:GetFrameStrata())
@@ -1236,6 +1239,9 @@ do
 			if self.zweitName then
 				GameTooltip:AddLine("Rechtsklick: " .. self.zweitName .. " wirken", 0.5, 0.83, 1)
 			end
+			if (self.menueAnzahl or 0) > 1 then
+				GameTooltip:AddLine(T("Right-click: choose from all of this kind"), 0.5, 0.83, 1)
+			end
 			GameTooltip:Show()
 		end)
 		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1249,7 +1255,123 @@ do
 			if h then h(symbol) end
 		end)
 		b:Hide()
-		knoepfe[#knoepfe + 1] = { knopf = b, symbol = symbol, ziel = ziel, art = art, zweit = zweit }
+		knoepfe[#knoepfe + 1] = { knopf = b, symbol = symbol, ziel = ziel, art = art, zweit = zweit,
+			auswahl = auswahl, menue = auswahl and Menue(b) }
+	end
+
+	-- Auswahlmenü (Andreas, 21 Dec 2026): a right-click opens a row of icons next to the symbol
+	-- with every spell of the same kind you know (the totems of one element, the weapon imbues,
+	-- the shields). A click there casts it, and from then on the left-click casts it too.
+	-- Works in combat: menu and buttons are secure frames, opened and closed by secure snippets;
+	-- what is in them is only set out of combat. Closes by itself 1.5 s after the mouse leaves.
+	local MENUE_MAX = 8
+	function Menue(b)
+		local m = CreateFrame("Frame", nil, huelle, "SecureFrameTemplate")
+		m:SetFrameStrata("DIALOG")
+		m:SetAttribute("anzahl", 0)
+		m:Hide()
+		m.knoepfe = {}
+		for i = 1, MENUE_MAX do
+			local mb = CreateFrame("Button", nil, m, "SecureActionButtonTemplate")
+			mb:RegisterForClicks("AnyUp", "AnyDown")
+			mb:SetAttribute("type1", "spell")
+			local rand = mb:CreateTexture(nil, "BACKGROUND")
+			rand:SetPoint("TOPLEFT", -2, 2)
+			rand:SetPoint("BOTTOMRIGHT", 2, -2)
+			rand:SetColorTexture(0, 0, 0, 0.85)
+			mb.rand = rand
+			local bild = mb:CreateTexture(nil, "ARTWORK")
+			bild:SetAllPoints()
+			bild:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			mb.bild = bild
+			local hell = mb:CreateTexture(nil, "HIGHLIGHT")
+			hell:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
+			hell:SetBlendMode("ADD")
+			hell:SetAllPoints()
+			mb:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				if self.spellID then pcall(GameTooltip.SetSpellByID, GameTooltip, self.spellID) end
+				GameTooltip:Show()
+			end)
+			mb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+			SecureHandlerSetFrameRef(mb, "haupt", b)
+			SecureHandlerSetFrameRef(mb, "menue", m)
+			-- after the cast: the left-click of the symbol casts this one from now on, also in combat
+			huelle:WrapScript(mb, "OnClick", [[ return nil, true ]], [[
+				if not down then
+					local spell = self:GetAttribute("spell1")
+					if spell then self:GetFrameRef("haupt"):SetAttribute("spell1", spell) end
+					self:GetFrameRef("menue"):Hide()
+				end
+			]])
+			mb:Hide()
+			m.knoepfe[i] = mb
+		end
+		-- the one the left-click casts gets a golden frame
+		m:HookScript("OnShow", function()
+			local jetzt = b:GetAttribute("spell1")
+			for _, mb in ipairs(m.knoepfe) do
+				if jetzt ~= nil and mb:GetAttribute("spell1") == jetzt then mb.rand:SetColorTexture(1, 0.82, 0, 1)
+				else mb.rand:SetColorTexture(0, 0, 0, 0.85) end
+			end
+		end)
+		SecureHandlerSetFrameRef(b, "menue", m)
+		huelle:WrapScript(b, "OnClick", [[
+			if button == "RightButton" then
+				local m = self:GetFrameRef("menue")
+				if not down and (m:GetAttribute("anzahl") or 0) > 1 then
+					if m:IsShown() then
+						m:Hide()
+					else
+						m:Show()
+						m:RegisterAutoHide(1.5)
+						m:AddToAutoHide(self)
+					end
+				end
+				return false
+			end
+		]])
+		return m
+	end
+
+	-- fill the menu and put it next to the symbol, away from the character (out of combat)
+	local function MenueFuellen(k, b, s)
+		local m, liste = k.menue, k.auswahl() or {}
+		local n = math.min(#liste, MENUE_MAX)
+		m:SetAttribute("anzahl", n)
+		b.menueAnzahl = n
+		if n < 2 then m:Hide() return end
+		local g = b:GetWidth() * 0.9
+		local rechts = true
+		local fx, sx = f:GetCenter(), s:GetCenter()
+		if fx and sx then rechts = sx * s:GetEffectiveScale() >= fx * f:GetEffectiveScale() end
+		m:ClearAllPoints()
+		m:SetSize(n * (g + 6), g)
+		if rechts then m:SetPoint("LEFT", b, "RIGHT", 8, 0) else m:SetPoint("RIGHT", b, "LEFT", -8, 0) end
+		for i, mb in ipairs(m.knoepfe) do
+			local id = liste[i]
+			if i <= n and id then
+				local rangID, rang = Arc.HoechsterRang(id)
+				local name = SpellName(id)
+				mb:SetAttribute("spell1", rang and rangID or (name and not Geheim(name) and name) or id)
+				mb.spellID = rangID or id
+				local tex
+				if C_Spell and C_Spell.GetSpellTexture then
+					local ok, t = pcall(C_Spell.GetSpellTexture, mb.spellID)
+					if ok and not Geheim(t) then tex = t end
+				end
+				mb.bild:SetTexture(tex or "Interface\\Icons\\INV_Misc_QuestionMark")
+				mb:SetSize(g, g)
+				mb:ClearAllPoints()
+				local schritt = (i - 1) * (g + 6)
+				if rechts then mb:SetPoint("LEFT", m, "LEFT", schritt, 0) else mb:SetPoint("RIGHT", m, "RIGHT", -schritt, 0) end
+				mb:Show()
+			else
+				mb:SetAttribute("spell1", nil)
+				mb.spellID = nil
+				mb:Hide()
+			end
+		end
 	end
 
 	-- Essen
@@ -1344,20 +1466,25 @@ do
 
 	-- Shaman: the last totem of each element
 	for _, e in ipairs(Arc.Totem and Arc.Totem.liste or {}) do
-		KlickKnopf(e.knopf, function() return Arc.Totem.Ziel(e) end, "spell")
+		KlickKnopf(e.knopf, function() return Arc.Totem.Ziel(e) end, "spell", nil, nil,
+			function() return Arc.Totem.Auswahl(e) end)
 	end
 
 	-- Elunes Licht, Schlachtruf: Klick wirkt die Fähigkeit
 	for _, e in ipairs(Extra.Eintraege) do
 		KlickKnopf(e.knopf, function()
 			if e.spell then return e.spell end
-		end, "spell", "player")
+		end, "spell", "player", nil, e.varianten and not e.einzeln and function() return Extra.Auswahl(e) end or nil)
+		-- shaman imbues (21 Dec 2026): each icon casts its own imbue
+		for _, v in ipairs(e.einzeln and e.varianten or {}) do
+			KlickKnopf(v.knopf, function() return v.spell end, "spell", "player")
+		end
 	end
 
 	local function Aktualisieren()
 		if InCombatLockdown() then return end
 		if aus then
-			for _, k in ipairs(knoepfe) do k.knopf:Hide() end
+			for _, k in ipairs(knoepfe) do k.knopf:Hide(); if k.menue then k.menue:Hide() end end
 			return
 		end
 		local uiScale = UIParent:GetEffectiveScale()
@@ -1404,8 +1531,10 @@ do
 					end
 				end
 				b:Show()
+				if k.menue then MenueFuellen(k, b, s) end
 			else
 				b:Hide()
+				if k.menue then k.menue:Hide() end
 			end
 		end
 	end

@@ -5,19 +5,19 @@
 ## Author: Andreaswagner-ux
 ## Category: Nexus - Addons for work and play
 ## IconTexture: Interface\Icons\INV_Ammo_Arrow_01
-## Version: 0.4.9
+## Version: 0.5.0
 ## SavedVariables: SquaredAwayDB
 ## SavedVariablesPerCharacter: SquaredAwayCharDB
+## Dependencies: NexusDB
 ## OptionalDeps: SkyborneLeyLineConvergenceMarker
 ## X-License: GPL-3.0-or-later
 ## X-Website: https://github.com/AndreasWagner-ux/SquaredAway
 
 Locales.lua
 Data.lua
-ItemData.lua
+Nexus.lua
 Core.lua
 Liquid.lua
-TrankFarben.lua
 Leiste.lua
 ArcBasis.lua
 ArcVorrat.lua

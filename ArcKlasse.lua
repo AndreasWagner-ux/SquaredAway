@@ -122,6 +122,7 @@ do
 		--   ladungen  used up by hits: watched in combat too (Extra.AuraImKampf); kugelnVoll = how many after a cast
 		--   varianten one arc for several spells, colour per spell; a click casts the last one
 		--   waffe     sits on the main hand weapon, not in the buff list
+		--   einzeln   with varianten: one icon per known variant instead of one icon and a menu
 		-------------------------------------------------------------------
 		{
 			key = "seele", stufe = 1, klasse = "PRIEST", nr = 1, fremd = true, label = "Fortitude",
@@ -161,7 +162,9 @@ do
 			warnText = T("No demon armor!"), bild = "Interface\\Icons\\Spell_Shadow_RagingScream",
 		},
 		{
-			key = "wzauber", stufe = 1, klasse = "SHAMAN", nr = 1, waffe = true, label = "Weapon imbue",
+			-- einzeln (21 Dec 2026, Andreas): one icon per imbue you know, side by side; only one can be
+			-- on the weapon, that one is coloured, a click on another one changes it. One arc, one warning.
+			key = "wzauber", stufe = 1, klasse = "SHAMAN", nr = 1, waffe = true, einzeln = true, label = "Weapon imbue",
 			namen = { "rockbiter weapon" },
 			varianten = {
 				{ ids = { 16316, 16315, 16314, 10399, 8019, 8018, 8017 }, farbe = { 0.8, 0.6, 0.35 } }, -- Rockbiter
@@ -361,6 +364,24 @@ do
 		rand[4]:SetPoint("BOTTOMRIGHT", e.knopf, "BOTTOMRIGHT", D, -D)
 		rand[4]:SetWidth(D)
 		e.rand = rand
+		if e.einzeln then
+			for i, v in ipairs(e.varianten) do
+				v.knopf = Symbol("SquaredAwayArc_" .. e.key .. i, e.key .. i .. "X", e.key .. i .. "Y", function()
+					local id = v.spell or v.ids[#v.ids]
+					local name = SpellName(id)
+					ZauberTooltip((Arc.HoechsterRang(id)), name, name)
+					local jetzt = GetTime()
+					if e.ende and e.ende > jetzt and e.aktiv == i then
+						GameTooltip:AddLine(T("Active, time left: ") .. RestText(e.ende - jetzt), v.farbe[1], v.farbe[2], v.farbe[3])
+					elseif e.ende and e.ende > jetzt then
+						GameTooltip:AddLine(T("Another imbue is on your weapon. A click replaces it with this one."), 0.7, 0.7, 0.7, true)
+					else
+						GameTooltip:AddLine(T("No imbue on your weapon."), 1, 0.3, 0.3)
+					end
+				end)
+				v.knopf:Hide()
+			end
+		end
 	end
 
 	local ROT, GRUEN = { 0.95, 0.1, 0.1 }, { 0.15, 0.9, 0.2 }
@@ -392,7 +413,28 @@ do
 
 	-- beim Einloggen und wenn sich das Zauberbuch ändert
 	function Extra.Pruefen()
-		for _, e in ipairs(LISTE) do e.spell = Kennen(e) end
+		for _, e in ipairs(LISTE) do
+			e.spell = Kennen(e)
+			if e.einzeln then
+				for _, v in ipairs(e.varianten) do
+					v.spell = nil
+					for _, id in ipairs(v.ids) do if Kennt(id) then v.spell = id break end end
+				end
+			end
+		end
+	end
+
+	-- right-click menu (Andreas, 21 Dec 2026): every spell of this arc you know, one per kind
+	-- (Rockbiter, Flametongue ...), each as its best known rank
+	function Extra.Auswahl(e)
+		local out = {}
+		if e.einzeln then return out end
+		for _, v in ipairs(e.varianten or {}) do
+			for _, id in ipairs(v.ids) do
+				if Kennt(id) then out[#out + 1] = id break end
+			end
+		end
+		return out
 	end
 
 	-- Plätze: beim Paladin innerhalb seiner drei Bögen, sonst ganz außen
@@ -421,6 +463,17 @@ do
 					if e.spell then
 						n = n + 1
 						linksNr[key] = n
+						-- one slot per known imbue (21 Dec 2026)
+						if e.einzeln then
+							local j = 0
+							for i, v in ipairs(e.varianten) do
+								if v.spell then
+									j = j + 1
+									SymbolPlatz(v.knopf, e.key .. i, 1, n + j - 1, r)
+								end
+							end
+							if j > 1 then n = n + j - 1 end
+						end
 					end
 					BogenSetzen(e.bogen, radius)
 					radius = radius - 12
@@ -585,11 +638,14 @@ do
 					db.waffenZauber = db.waffenZauber or {}
 					db.waffenZauber[enchID] = db.letzteWahl[e.key]
 				end
-				local v = e.varianten[WAFFEN_ID[enchID] or (db.waffenZauber and db.waffenZauber[enchID]) or 0]
+				e.aktiv = WAFFEN_ID[enchID] or (db.waffenZauber and db.waffenZauber[enchID]) or nil
+				local v = e.varianten[e.aktiv or 0]
 				if v then e.farbe = v.farbe end
 			end
+			-- the game did not say which one: the one you cast last
+			if not e.aktiv then e.aktiv = db.letzteWahl and db.letzteWahl[e.key] end
 		elseif not frisch then
-			e.ende = nil
+			e.ende, e.aktiv = nil, nil
 		end
 	end
 
@@ -736,6 +792,39 @@ do
 	end
 
 	-- gibt Warnzeilen für die Mitte zurück
+	-- the single imbue icons (21 Dec 2026): the one on the weapon coloured with its time and a green
+	-- frame, the others grey; all with a red frame while none is on the weapon
+	local function Einzeln(e, zeigen, rest, fehltRuhig)
+		e.knopf:Hide()
+		local an = zeigen and e.spell and (not ns.ArcSymbolAn or ns.ArcSymbolAn(e.key))
+		local dauer = e.laufDauer or (db.extraDauer and db.extraDauer[e.key]) or e.ersatzDauer
+		if rest > dauer then dauer = rest end
+		for i, v in ipairs(e.varianten) do
+			local k = v.knopf
+			if not (an and v.spell) then
+				k:Hide()
+			else
+				k:Show()
+				local tex = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(v.spell)
+				k.bild:SetTexture((tex and not Geheim(tex) and tex) or e.bild)
+				if rest > 0 and e.aktiv == i then
+					k.bild:SetDesaturated(false)
+					k:SetAlpha(1)
+					k.text:SetText(rest >= 60 and tostring(math.ceil(rest / 60)) or (math.ceil(rest) .. "s"))
+					k.text:SetTextColor(v.farbe[1], v.farbe[2], v.farbe[3])
+					Fluessig(k, v.farbe, rest, dauer, false, true)
+					RandFarbe(k, true)
+				else
+					k.bild:SetDesaturated(true)
+					k:SetAlpha(rest > 0 and 0.6 or 1)
+					k.text:SetText("")
+					Fluessig(k, v.farbe, 0, 1, false)
+					if rest == 0 and fehltRuhig then RandFarbe(k, false) else RandFarbe(k, "unklar") end
+				end
+			end
+		end
+	end
+
 	function Extra.Zeichnen(puls)
 		local zeilen = {}
 		local jetzt = GetTime()
@@ -749,6 +838,7 @@ do
 					if e.klasse then t:Show(); t:SetVertexColor(0.25, 0.25, 0.25, A(0.35)) else t:Hide() end
 				end
 				e.knopf:Hide()
+				if e.einzeln then Einzeln(e, false, 0, false) end
 			else
 				if e.abklingzeit then Abklingzeit(e) end
 				local rest = (e.ende and e.ende > jetzt) and (e.ende - jetzt) or 0
@@ -845,6 +935,7 @@ do
 				end
 				Rand(e, farbe)
 				e.randFarbe = farbe
+				if e.einzeln then Einzeln(e, zeigen, rest, fehltRuhig) end
 				if fehlt and e.warnText then zeilen[#zeilen + 1] = e.warnText end
 			end
 		end

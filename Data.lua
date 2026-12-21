@@ -1,6 +1,6 @@
 -- Squared Away: settings data (hand-written)
--- The item ID lists (food, kits, elixirs, scrolls) are in ItemData.lua, which
--- tools/build_data.py generates from ForeverDB.net. Every ID is checked in
+-- The item ID lists (food, kits, elixirs, scrolls) come from NexusDB (Nexus.lua),
+-- with data from ForeverDB.net. Every ID is checked in
 -- game: an ID that turns out not to be what we need is ignored. New items are
 -- also learned automatically when you hover over them, see them at a vendor
 -- or carry them in your bags.

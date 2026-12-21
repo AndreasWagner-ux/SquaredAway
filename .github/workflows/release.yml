@@ -1,5 +1,6 @@
 # Makes a release by itself when the version in SquaredAway.toc changes on main.
 # Can also be started by hand: Actions > Release > Run workflow.
+# The zip also holds NexusDB, taken from its newest release.
 # The release text is the section "## Version x.y.z" in CHANGELOG.md.
 name: Release
 
@@ -39,6 +40,11 @@ jobs:
           grep -q '[^[:space:]]' /tmp/notes.md || { echo "CHANGELOG.md has no section for $version"; exit 1; }
           mkdir -p /tmp/build/SquaredAway
           cp -r *.lua Media SquaredAway.toc README.md LICENSE /tmp/build/SquaredAway/
-          (cd /tmp/build && zip -qr "/tmp/SquaredAway-$version.zip" SquaredAway)
+          # the database it needs goes into the same zip: the newest release of NexusDB
+          gh release download -R AndreasWagner-ux/NexusDB -p 'NexusDB-*.zip' -D /tmp/nexus
+          unzip -q /tmp/nexus/NexusDB-*.zip -d /tmp/build
+          test -f /tmp/build/NexusDB/NexusDB.toc
+          test -f /tmp/build/NexusDB_Items/NexusDB_Items.toc
+          (cd /tmp/build && zip -qr "/tmp/SquaredAway-$version.zip" .)
           gh release create "$tag" "/tmp/SquaredAway-$version.zip" \
             --target "$GITHUB_SHA" --title "Squared Away $version" --notes-file /tmp/notes.md --latest
