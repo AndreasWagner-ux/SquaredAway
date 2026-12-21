@@ -5,7 +5,7 @@
 ## Author: Andreaswagner-ux
 ## Category: Nexus - Addons for work and play
 ## IconTexture: Interface\Icons\INV_Ammo_Arrow_01
-## Version: 0.5.0
+## Version: 0.4.10
 ## SavedVariables: SquaredAwayDB
 ## SavedVariablesPerCharacter: SquaredAwayCharDB
 ## Dependencies: NexusDB

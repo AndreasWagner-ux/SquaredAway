@@ -1,6 +1,6 @@
 # Changelog
 
-## Version 0.5.0
+## Version 0.4.10
 
 Squared Away now needs **NexusDB**, the shared database. It is in the zip: copy all folders (`SquaredAway`, `NexusDB` and the `NexusDB_...` folders) to your AddOns folder and restart the game once, a `/reload` is not enough. The files `ItemData.lua` and `TrankFarben.lua` in your old SquaredAway folder are no longer used and can be deleted.
 
