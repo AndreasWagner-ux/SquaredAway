@@ -2399,6 +2399,37 @@ do
 		Zeile(kSky, halter, 20, 0, function() return not (ns.Ley and ns.Ley.MarkerOn and ns.Ley.MarkerOn()) end)
 	end
 
+	-- Shaman: the sound when the shield is gone (23 Dec 2026, Andreas)
+	do
+		local kSchamane = Karte(L["Shaman"], 2, Extra.MitTon)
+		KSchalter(kSchamane, L["Sound when the shield runs out"],
+			function() return db and not db.schildTonAus end,
+			function(an)
+				db.schildTonAus = (not an) or nil
+				if an then Extra.TonSpielen() end
+			end, L["A short sound in combat when Lightning Shield or Water Shield ends or its orbs are used up. Once each time."])
+		local tonReihe = CreateFrame("Frame", nil, fenster)
+		tonReihe:SetSize(INNEN, 24)
+		local hoeren = Knopf(tonReihe, L["Listen"], 90)
+		hoeren:SetPoint("LEFT", 0, 0)
+		Tipp(hoeren, L["Listen"], L["Plays the chosen sound."])
+		hoeren:SetScript("OnClick", function() ns.TonProbe() end)
+		local wahl = Knopf(tonReihe, "", 180)
+		wahl:SetPoint("LEFT", hoeren, "RIGHT", 8, 0)
+		Tipp(wahl, L["Other sound"], L["A click takes the next sound and plays it."])
+		function tonReihe:Auffrischen()
+			local nr = Extra.TonNr()
+			wahl.text:SetText(nr .. ": " .. L[Extra.TOENE[nr][2]])
+		end
+		wahl:SetScript("OnClick", function()
+			db.schildTon = Extra.TonNr() % #Extra.TOENE + 1
+			tonReihe:Auffrischen()
+			Extra.TonSpielen()
+		end)
+		elemente[#elemente + 1] = tonReihe
+		Zeile(kSchamane, tonReihe, 34)
+	end
+
 	-- Hunter: reminders and how much ammo to carry
 	if istJaeger and ns.Hunter then
 		local H = ns.Hunter

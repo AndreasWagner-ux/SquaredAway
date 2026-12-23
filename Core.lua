@@ -3587,6 +3587,7 @@ SlashCmdList.SQUAREDAWAY = function(msg)
         if sub == "reset" then ns.Ley.Reset() elseif sub == "probe" or sub == "test" then ns.Ley.Probe() else ns.Ley.Debug() end
         return
     end
+    if (first == "sound" or first == "ton") and ns.TonProbe then ns.TonProbe(rest) return end
     if first == "arc" or first == "bogen" then
         if ns.ArcCommand then
             ns.ArcCommand(rest)

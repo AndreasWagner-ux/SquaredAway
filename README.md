@@ -81,6 +81,7 @@ Potions, elixirs and flasks in any Blizzard action bar fill up with liquid while
 
 - **Paladin:** arcs flash and a message appears when aura or blessing is missing (after death or login).
 - **Druid:** the same for Mark of the Wild (Gift of the Wild from you or another druid counts too). Thorns only warns in combat.
+- **Shaman shield sound:** a short sound in combat when Lightning Shield or Water Shield ends or its orbs are used up. Switch it off or choose another of five sounds in the settings.
 - **Hunter aspect reminder:** a flashing "No aspect active!" while no aspect is active, in and out of combat. It stays away while you are dead or on a flight path.
 - **Hunter pet passive reminder:** in a dungeon or raid, a flashing "Set your pet to Passive!" while your pet is not on Passive, out of combat only.
 
@@ -123,18 +124,20 @@ Want another language? Copy the German block in `Locales.lua`, translate the rig
 
 ## How it knows items
 
-Squared Away starts with a list of item IDs from ForeverDB.net (food, armor kits, elixirs, scrolls, ammo, bandages, potions), kept in NexusDB, the shared database that comes in the same download. Names, icons and level requirements come from the game itself. It also learns new items by itself whenever you hover over an item, visit a vendor or carry something in your bags.
+Squared Away starts with a list of item IDs from ForeverDB.net (food, armor kits, elixirs, scrolls, ammo, bandages, potions), kept in NexusDB, the shared database (a separate download, see Installation). Names, icons and level requirements come from the game itself. It also learns new items by itself whenever you hover over an item, visit a vendor or carry something in your bags.
 
 ## Installation
 
 1. Download `SquaredAway-x.y.z.zip` from the [Releases](https://github.com/AndreasWagner-ux/SquaredAway/releases) page.
-2. Copy all folders in it (`SquaredAway`, `NexusDB` and the `NexusDB_...` folders) to `World of Warcraft\_forever_\Interface\AddOns\`.
-3. Restart the game. A /reload is not enough when new folders come in.
+2. Copy the folder `SquaredAway` to `World of Warcraft\_forever_\Interface\AddOns\`.
+3. **Squared Away also needs NexusDB**, the shared database. It is not in this zip: get `NexusDB-x.y.z.zip` from the [NexusDB releases](https://github.com/AndreasWagner-ux/NexusDB/releases) and copy all its folders to the same AddOns folder. Without NexusDB, Squared Away does not load.
+4. Restart the game. A /reload is not enough when new folders come in.
 
 ## Commands
 
 - `/sqa` settings, `/sqa info` info window, `/sqa shop` shopping list, `/sqa help` all commands.
 - `/sqa bogen` (or `/sqa arc`) with `ziehen` (move), `groesse` (size), `hoch`/`runter`/`links`/`rechts`, `deckkraft` (opacity), `warnung`, `symbol` (icons back to their places), `fertigkeit` (what the game reports for your weapon skill), `reset`. `/sqa bogen hilfe` lists them.
+- `/sqa sound` plays the shield sound, `/sqa sound 1` to `5` lets you hear the others.
 - `/sqa ley reset` brings back all leyline spots marked as not there.
 
 Squared Away prints nothing at login.

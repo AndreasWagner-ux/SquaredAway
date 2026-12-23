@@ -292,7 +292,8 @@ local Update
 local function Make()
     frame = CreateFrame("Frame", "SquaredAwayLeyArrow", UIParent)
     frame:SetSize(64, 90)
-    frame:SetFrameStrata("MEDIUM")
+    frame:SetFrameStrata("DIALOG") -- 23 Dec 2026 (Andreas): always above every window
+    frame:SetFrameLevel(400)
     frame:SetClampedToScreen(true)
     local gold = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
     gold:SetSize(40, 40); gold:SetPoint("TOP", 0, -12)

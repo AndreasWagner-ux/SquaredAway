@@ -1,5 +1,21 @@
 # Changelog
 
+## Version 0.4.11
+
+No new files: a /reload is enough. **NexusDB is no longer in the zip.** If you already have it, there is nothing to do; otherwise install it separately (see the README).
+
+### English
+
+- New for the shaman: **a sound when the shield runs out.** A short sound in combat when Lightning Shield or Water Shield ends or its orbs are used up, once each time. On by default; in the settings (card "Shaman") you can switch it off or choose one of five sounds. `/sqa sound` plays it.
+- The leyline arrow always stays on top of other windows.
+
+### Deutsch
+
+Keine neuen Dateien: ein /reload reicht. **NexusDB ist nicht mehr in der Zip.** Wer es schon hat, muss nichts tun; sonst extra installieren (siehe README).
+
+- Neu für den Schamanen: **ein Ton, wenn der Schild ausläuft.** Ein kurzer Ton im Kampf, wenn Blitzschlagschild oder Wasserschild endet oder seine Kugeln aufgebraucht sind, jedes Mal nur einmal. Standardmäßig an; in den Einstellungen (Karte "Schamane") lässt er sich abschalten oder einer von fünf Tönen wählen. `/sqa sound` spielt ihn ab.
+- Der Leylinien-Pfeil liegt immer über anderen Fenstern.
+
 ## Version 0.4.10
 
 Squared Away now needs **NexusDB**, the shared database. It is in the zip: copy all folders (`SquaredAway`, `NexusDB` and the `NexusDB_...` folders) to your AddOns folder and restart the game once, a `/reload` is not enough. The files `ItemData.lua` and `TrankFarben.lua` in your old SquaredAway folder are no longer used and can be deleted.

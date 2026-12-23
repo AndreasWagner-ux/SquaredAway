@@ -7,6 +7,7 @@
 
 local ADDON, ns = ...
 local Arc = ns.Arc
+local L = ns.L
 local istJaeger, istPaladin, PUNKTE, Geheim, A, ImKampf = Arc.istJaeger, Arc.istPaladin, Arc.PUNKTE, Arc.Geheim, Arc.A, Arc.ImKampf
 local SpellName, GetItemIconFn, f, T, Dauer, Bogen = Arc.SpellName, Arc.GetItemIconFn, Arc.f, Arc.T, Arc.Dauer, Arc.Bogen
 local BogenSetzen, zahl, Fehlt, Symbol, RandFarbe, Fluessig = Arc.BogenSetzen, Arc.zahl, Arc.Fehlt, Arc.Symbol, Arc.RandFarbe, Arc.Fluessig
@@ -176,7 +177,7 @@ do
 			warnText = T("No weapon imbue!"), bild = "Interface\\Icons\\Spell_Nature_RockBiter",
 		},
 		{
-			key = "schild", stufe = 8, klasse = "SHAMAN", nr = 2, ladungen = true, kugelnVoll = 3, label = "Elemental shield",
+			key = "schild", stufe = 8, klasse = "SHAMAN", nr = 2, ton = true, ladungen = true, kugelnVoll = 3, label = "Elemental shield",
 			namen = { "lightning shield" },
 			varianten = {
 				{ ids = { 10432, 10431, 8134, 945, 905, 325, 324 }, farbe = { 0.4, 0.6, 1 } }, -- Lightning Shield
@@ -825,6 +826,48 @@ do
 		end
 	end
 
+	-------------------------------------------------------------------
+	-- A sound when the shield is gone (23 Dec 2026, Andreas): once each time, only in combat.
+	-- db.schildTonAus = switched off, db.schildTon = number of the sound
+	-------------------------------------------------------------------
+	local TOENE = {
+		{ 23287, "Power aura" }, { 18871, "Alarm clock 1" }, { 12867, "Alarm clock 2" },
+		{ 34468, "Loss of control" }, { 8959, "Raid warning" },
+	}
+	Extra.TOENE = TOENE
+	function Extra.TonNr() return TOENE[db and db.schildTon or 1] and (db and db.schildTon or 1) or 1 end
+	-- true when the game says that it plays it
+	function Extra.TonSpielen(nr)
+		local t = TOENE[nr or Extra.TonNr()] or TOENE[1]
+		for _, kanal in ipairs({ "Master", "SFX" }) do
+			local ok, spielt = pcall(PlaySound, t[1], kanal)
+			if ok and spielt then return true end
+		end
+		return false
+	end
+	-- does this character have a shield with a sound?
+	function Extra.MitTon()
+		for _, e in ipairs(LISTE) do if e.ton and e.spell then return true end end
+		return false
+	end
+	-- /sqa sound [1-5]: listen, and say what is wrong when nothing can be heard
+	function ns.TonProbe(nr)
+		nr = tonumber(nr)
+		if nr and not TOENE[nr] then nr = nil end
+		nr = nr or Extra.TonNr()
+		local spielt = Extra.TonSpielen(nr)
+		Arc.Print(L["Sound %d of %d: %s"]:format(nr, #TOENE, L[TOENE[nr][2]]))
+		local wert = GetCVar and GetCVar("Sound_EnableAllSound")
+		if wert == "0" then Arc.Print(L["The sound of the game is switched off."])
+		elseif not spielt then Arc.Print(L["The game did not play this sound."]) end
+	end
+	local function TonPruefen(e, rest, kampf)
+		if rest > 0 then e.tonDa = true return end
+		if not e.tonDa then return end
+		e.tonDa = nil
+		if kampf and not db.schildTonAus and not UnitIsDeadOrGhost("player") then Extra.TonSpielen() end
+	end
+
 	function Extra.Zeichnen(puls)
 		local zeilen = {}
 		local jetzt = GetTime()
@@ -843,6 +886,7 @@ do
 				if e.abklingzeit then Abklingzeit(e) end
 				local rest = (e.ende and e.ende > jetzt) and (e.ende - jetzt) or 0
 				if rest == 0 then e.ende = nil; e.laufDauer = nil end
+				if e.ton then TonPruefen(e, rest, kampf) end
 				local cdRest = (e.cdEnde and e.cdEnde > jetzt) and (e.cdEnde - jetzt) or 0
 				-- fehlt: Buff-Fähigkeit (z. B. Schlachtruf) ist nicht aktiv
 				local fehltRuhig = e.warnen and rest == 0 and not e.ruhe
