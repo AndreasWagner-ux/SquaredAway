@@ -81,7 +81,7 @@ Potions, elixirs and flasks in any Blizzard action bar fill up with liquid while
 
 - **Paladin:** arcs flash and a message appears when aura or blessing is missing (after death or login).
 - **Druid:** the same for Mark of the Wild (Gift of the Wild from you or another druid counts too). Thorns only warns in combat.
-- **Shaman shield sound:** a short sound in combat when Lightning Shield or Water Shield ends or its orbs are used up. Switch it off or choose another of five sounds in the settings.
+- **Sound for shaman and priest:** a short sound in combat when Lightning Shield, Water Shield or Inner Fire ends or is used up. Switch it off or choose another of five sounds in the settings.
 - **Hunter aspect reminder:** a flashing "No aspect active!" while no aspect is active, in and out of combat. It stays away while you are dead or on a flight path.
 - **Hunter pet passive reminder:** in a dungeon or raid, a flashing "Set your pet to Passive!" while your pet is not on Passive, out of combat only.
 

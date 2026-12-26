@@ -1,5 +1,23 @@
 # Changelog
 
+## Version 0.4.12
+
+26 December 2026 / 26. Dezember 2026
+
+No new files: a /reload is enough.
+
+### English
+
+- New for the priest: **a sound when Inner Fire runs out.** A short sound in combat when Inner Fire ends or its charges are used up, once each time, like the shaman's shield. On by default; in the settings (section "Priest") you can switch it off or choose one of five sounds.
+- Not tested in long fights yet: in combat the game does not say which buff changes, so the sound could come too early. Please tell us if it does.
+
+### Deutsch
+
+Keine neuen Dateien: ein /reload reicht.
+
+- Neu für den Priester: **ein Ton, wenn Inneres Feuer ausläuft.** Ein kurzer Ton im Kampf, wenn Inneres Feuer endet oder seine Ladungen aufgebraucht sind, jedes Mal nur einmal, wie beim Schild des Schamanen. Standardmäßig an; in den Einstellungen (Abschnitt "Priester") lässt er sich abschalten oder einer von fünf Tönen wählen.
+- In langen Kämpfen noch nicht getestet: Im Kampf verrät das Spiel nicht, welcher Buff sich ändert, der Ton könnte also zu früh kommen. Bitte melden, falls das passiert.
+
 ## Version 0.4.11
 
 No new files: a /reload is enough. **NexusDB is no longer in the zip.** If you already have it, there is nothing to do; otherwise install it separately (see the README).

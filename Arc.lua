@@ -2399,15 +2399,17 @@ do
 		Zeile(kSky, halter, 20, 0, function() return not (ns.Ley and ns.Ley.MarkerOn and ns.Ley.MarkerOn()) end)
 	end
 
-	-- Shaman: the sound when the shield is gone (23 Dec 2026, Andreas)
+	-- Shaman: the sound when the shield is gone (23 Dec 2026, Andreas); priest: Inner Fire (26 Dec 2026)
 	do
-		local kSchamane = Karte(L["Shaman"], 2, Extra.MitTon)
-		KSchalter(kSchamane, L["Sound when the shield runs out"],
+		local priester = select(2, UnitClass("player")) == "PRIEST"
+		local kTon = Karte(priester and L["Priest"] or L["Shaman"], 2, Extra.MitTon)
+		KSchalter(kTon, priester and L["Sound when Inner Fire runs out"] or L["Sound when the shield runs out"],
 			function() return db and not db.schildTonAus end,
 			function(an)
 				db.schildTonAus = (not an) or nil
 				if an then Extra.TonSpielen() end
-			end, L["A short sound in combat when Lightning Shield or Water Shield ends or its orbs are used up. Once each time."])
+			end, priester and L["A short sound in combat when Inner Fire ends or its charges are used up. Once each time."]
+				or L["A short sound in combat when Lightning Shield or Water Shield ends or its orbs are used up. Once each time."])
 		local tonReihe = CreateFrame("Frame", nil, fenster)
 		tonReihe:SetSize(INNEN, 24)
 		local hoeren = Knopf(tonReihe, L["Listen"], 90)
@@ -2427,7 +2429,7 @@ do
 			Extra.TonSpielen()
 		end)
 		elemente[#elemente + 1] = tonReihe
-		Zeile(kSchamane, tonReihe, 34)
+		Zeile(kTon, tonReihe, 34)
 	end
 
 	-- Hunter: reminders and how much ammo to carry

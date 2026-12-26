@@ -133,7 +133,7 @@ do
 			warnText = T("No Fortitude!"), bild = "Interface\\Icons\\Spell_Holy_WordFortitude",
 		},
 		{
-			key = "ifeuer", stufe = 12, klasse = "PRIEST", nr = 2, ladungen = true, label = "Inner Fire",
+			key = "ifeuer", stufe = 12, klasse = "PRIEST", nr = 2, ton = true, ladungen = true, label = "Inner Fire",
 			namen = { "inneres feuer", "inner fire" }, ids = { 10952, 10951, 1006, 602, 7128, 588 },
 			ersatzDauer = 600, farbe = { 1, 0.6, 0.2 }, abklingzeit = false, warnen = true,
 			warnText = T("No Inner Fire!"), bild = "Interface\\Icons\\Spell_Holy_InnerFire",
@@ -828,6 +828,7 @@ do
 
 	-------------------------------------------------------------------
 	-- A sound when the shield is gone (23 Dec 2026, Andreas): once each time, only in combat.
+	-- Since 26 Dec 2026 for Inner Fire (priest) too: every entry with ton = true.
 	-- db.schildTonAus = switched off, db.schildTon = number of the sound
 	-------------------------------------------------------------------
 	local TOENE = {
@@ -845,7 +846,7 @@ do
 		end
 		return false
 	end
-	-- does this character have a shield with a sound?
+	-- does this character have a spell with a sound?
 	function Extra.MitTon()
 		for _, e in ipairs(LISTE) do if e.ton and e.spell then return true end end
 		return false
