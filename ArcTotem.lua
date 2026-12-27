@@ -201,8 +201,8 @@ local schluss = {}
 for i = 1, STUECKE do
 	local t = Arc.f:CreateTexture(nil, "ARTWORK")
 	t:SetTexture("Interface\\Buttons\\WHITE8x8")
+	schluss[i] = Arc.Sparsam(t)
 	t:Hide()
-	schluss[i] = t
 end
 Totem.schluss = schluss
 -- how far away, at 6 o'clock in the middle of the piece
@@ -247,6 +247,7 @@ local function SchlussZeichnen()
 	local n = not db.totemSchlussAus and Totem.naehe or nil
 	if n then farbe = FARBEN[n] end
 	staerke = math.max(0, math.min(1, staerke + (n and 0.15 or -0.15)))
+	if staerke > 0 and staerke < 1 then Arc.tempo.blinkt = true end -- fading in or out
 	for _, t in ipairs(schluss) do
 		if staerke > 0 then
 			t:Show()
@@ -354,12 +355,12 @@ local function Aenderung(slot)
 	if not eigen then Weg(e) end
 end
 
-local takt = 0
+local takt, gelernt = 0, -100
 function Totem.Zeichnen()
 	local jetzt = GetTime()
 	if jetzt - takt >= 0.5 then
 		takt = jetzt
-		if not ImKampf() then Lernen() end
+		if not ImKampf() and jetzt - gelernt > 3 then gelernt = jetzt; Lernen() end
 		for _, e in ipairs(LISTE) do if e.erster then Lesen(e) end end
 	end
 	SchlussZeichnen()
@@ -399,6 +400,7 @@ end
 local ev = CreateFrame("Frame")
 for _, n in ipairs({ "PLAYER_TOTEM_UPDATE", "SPELLS_CHANGED" }) do pcall(ev.RegisterEvent, ev, n) end
 ev:SetScript("OnEvent", function(_, event, slot)
+	Arc.tempo.sofort = true
 	if event == "PLAYER_TOTEM_UPDATE" then pcall(Aenderung, slot)
 	elseif db then Lernen() end
 end)

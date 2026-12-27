@@ -1,5 +1,29 @@
 # Changelog
 
+## Version 0.4.13
+
+27 December 2026 / 27. Dezember 2026
+
+No new files: a /reload is enough.
+
+### English
+
+- **Much less CPU load.** In a first test in the game Squared Away went from about 5 % to 0.8 % CPU.
+- The arcs, icons and numbers are only drawn again when something changes. Whatever flashes still does so as smoothly as before, and the arcs react to a spell at once.
+- Bags, gear and action bars are only searched after they have changed.
+- Buffs of other players around you no longer cause any work.
+- Everything looks the same as before. If a warning comes late or something is missing, please tell us.
+
+### Deutsch
+
+Keine neuen Dateien: ein /reload reicht.
+
+- **Deutlich weniger CPU-Last.** Im ersten Test im Spiel ging Squared Away von rund 5 % auf 0,8 % CPU zurück.
+- Bögen, Icons und Zahlen werden nur noch neu gezeichnet, wenn sich etwas ändert. Was blinkt, blinkt so flüssig wie vorher, und nach einem Zauber reagieren die Bögen sofort.
+- Taschen, Ausrüstung und Aktionsleisten werden nur noch durchsucht, wenn sich dort etwas geändert hat.
+- Buffs anderer Spieler in deiner Nähe machen keine Arbeit mehr.
+- Alles sieht aus wie vorher. Wenn eine Warnung zu spät kommt oder etwas fehlt, bitte melden.
+
 ## Version 0.4.12
 
 26 December 2026 / 26. Dezember 2026

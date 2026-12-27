@@ -314,9 +314,9 @@ local function Make()
     local ok = pcall(arrow.SetAtlas, arrow, "Navigation-Tracked-Arrow", false)
     if not ok or not arrow:GetAtlas() then arrow:SetTexture("Interface\\Minimap\\MinimapArrow") end
     arrow:SetSize(22, 18)
-    dist = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    dist = ns.Arc.Sparsam(frame:CreateFontString(nil, "OVERLAY", "GameFontNormal"), true)
     dist:SetPoint("TOP", ring, "BOTTOM", 0, -6)
-    label = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    label = ns.Arc.Sparsam(frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), true)
     label:SetPoint("TOP", dist, "BOTTOM", 0, -1)
 
     frame:EnableMouse(true)
@@ -409,11 +409,23 @@ local function Pick(pc, px, py, here)
     return best
 end
 
-local function Wanted()
+local function WantedNow()
     if Char().leyAus or not Knows() or not MarkerOn() then return false end
     if IsInInstance and IsInInstance() then return false end
     if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return false end
     return true
+end
+
+-- asked 20 times a second, worked out twice a second (27 Dec 2026)
+local wanted, wantedAt
+local function Wanted()
+    if not wantedAt or GetTime() - wantedAt > 0.5 then wanted, wantedAt = WantedNow(), GetTime() end
+    return wanted
+end
+local buffLeft, buffAt
+local function BuffLeft()
+    if not buffAt or GetTime() - buffAt > 1 then buffLeft, buffAt = LongBuff(), GetTime() end
+    return buffLeft
 end
 
 Update = function()
@@ -426,7 +438,7 @@ Update = function()
     if now - nodesAt > 60 then BuildNodes() end
     -- 13 Dec 2026 (Andreas): the arrow stays on while the long buff runs too, because it can be
     -- charged again at any time (also at three quarters); the label shows how long it still lasts
-    local left = LongBuff()
+    local left = BuffLeft()
     frame:SetAlpha(1)
     frame:EnableMouse(true)
     if now >= nextPick or not target then
@@ -471,6 +483,7 @@ Update = function()
 end
 
 local function Refresh()
+    wantedAt = nil -- an event: ask again now
     if not Wanted() then if frame then frame:Hide() end; return end
     if not frame then Make() end
     frame:Show()

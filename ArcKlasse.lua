@@ -399,6 +399,8 @@ do
 		return nutzbar and true or false
 	end
 	local function Rand(e, farbe)
+		if e.randIst == (farbe or false) then return end
+		e.randIst = farbe or false
 		for _, t in ipairs(e.rand) do
 			if farbe then
 				t:SetVertexColor(farbe[1], farbe[2], farbe[3], 1)
@@ -693,6 +695,16 @@ do
 		"MultiBarRightButton", "MultiBarLeftButton", "MultiBar5Button", "MultiBar6Button", "MultiBar7Button" }
 	local platzKey = {}   -- Aktionsplatz -> key (nur außerhalb des Kampfes gelesen)
 	local leistenTakt = 0
+	-- 27 Dec 2026: the 180 places are only read when something on the bars changed (before: five
+	-- times a second), and a border is only touched when its colour is a new one
+	local platzAlt, platzUm = true, -100
+	local leisten, hatRand = {}, false
+	do
+		local h = CreateFrame("Frame")
+		for _, n in ipairs({ "ACTIONBAR_SLOT_CHANGED", "SPELLS_CHANGED", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED",
+			"UPDATE_BONUS_ACTIONBAR" }) do pcall(h.RegisterEvent, h, n) end
+		h:SetScript("OnEvent", function() platzAlt = true end)
+	end
 
 	local function KnopfPlatz(b)
 		local slot = b.action
@@ -751,23 +763,36 @@ do
 		leistenTakt = leistenTakt + (el or 0)
 		if leistenTakt < 0.2 then return end
 		leistenTakt = 0
-		if not ImKampf() then PlaetzeLesen() end
+		for _, e in ipairs(LISTE) do
+			if e.spell ~= e.platzSpell then e.platzSpell = e.spell; platzAlt = true end
+		end
+		local jetzt = GetTime()
+		if not ImKampf() and ((platzAlt and jetzt - platzUm > 0.4) or jetzt - platzUm > 10) then
+			platzAlt, platzUm = false, jetzt
+			PlaetzeLesen()
+			wipe(leisten)
+			for _, n in ipairs(LEISTEN_NAMEN) do
+				for i = 1, 12 do leisten[#leisten + 1] = _G[n .. i] end
+			end
+		end
+		if not hatRand and not next(platzKey) then return end
+		hatRand = false
 		local farbeVon = {}
 		for _, e in ipairs(LISTE) do farbeVon[e.key] = e.randFarbe end
-		for _, n in ipairs(LEISTEN_NAMEN) do
-			for i = 1, 12 do
-				local b = _G[n .. i]
-				if b then
-					local slot = KnopfPlatz(b)
-					local key = slot and platzKey[slot]
-					local farbe = key and farbeVon[key]
+		for _, b in ipairs(leisten) do
+			local slot = KnopfPlatz(b)
+			local key = slot and platzKey[slot]
+			local farbe = key and farbeVon[key] or false
+			if farbe then hatRand = true end
+			if (farbe or b.siegelBogenRand) and farbe ~= KnopfRand(b).farbe then
+				local rand = KnopfRand(b)
+				rand.farbe = farbe
+				for _, t in ipairs(rand) do
 					if farbe then
-						for _, t in ipairs(KnopfRand(b)) do
-							t:SetVertexColor(farbe[1], farbe[2], farbe[3], 1)
-							t:Show()
-						end
-					elseif b.siegelBogenRand then
-						for _, t in ipairs(b.siegelBogenRand) do t:Hide() end
+						t:SetVertexColor(farbe[1], farbe[2], farbe[3], 1)
+						t:Show()
+					else
+						t:Hide()
 					end
 				end
 			end
@@ -921,6 +946,7 @@ do
 							-- lädt sich wieder auf
 							if i <= n then t:SetVertexColor(0.5, 0.5, 0.55, A(0.5)) else t:SetVertexColor(0.2, 0.2, 0.2, A(0.25)) end
 						elseif fehlt then
+							Arc.tempo.blinkt = true
 							t:SetVertexColor(0.95, 0.2, 0.2, A(puls))
 						elseif fehltRuhig then
 							-- außerhalb des Kampfes: ruhiges Rot
@@ -1113,6 +1139,7 @@ if select(2, UnitClass("player")) == "WARLOCK" then
 		end
 		RandFarbe(k, geopfert)
 		local blinkt = ImKampf() and not ruhig and not geopfert
+		if blinkt then Arc.tempo.blinkt = true end
 		for _, t in ipairs(bogen) do
 			t:Show()
 			if geopfert then t:SetVertexColor(0.25, 0.25, 0.25, A(0.35))
@@ -1336,7 +1363,7 @@ do
 		local ruhig = UnitIsDeadOrGhost("player") or (UnitOnTaxi and UnitOnTaxi("player"))
 
 		-- ammo (bag scan twice a second is enough)
-		if GetTime() - munZeit > 0.5 then
+		if GetTime() - munZeit > 1 then
 			munZeit = GetTime()
 			munition = H() and H().Ammo() or nil
 		end
@@ -1383,6 +1410,7 @@ do
 				RandFarbe(k, true)
 			else
 				local fehlt = Fehlt(false, true) and not ruhig
+				if fehlt then Arc.tempo.blinkt = true end
 				Voll(aspBogen, 0.95, 0.2, 0.2, fehlt and puls or 0.6)
 				local letzter = db.letzterAspekt
 				local bild = letzter and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(letzter)
@@ -1428,6 +1456,7 @@ do
 			else
 				Fluessig(k, "tier", 0, 1, false)
 				local blinkt = kampf and not ruhig
+				if blinkt then Arc.tempo.blinkt = true end
 				Voll(tierBogen, 0.95, 0.2, 0.2, blinkt and puls or 0.6)
 				k.bild:SetTexture(BILD_TIER)
 				k.bild:SetDesaturated(true)

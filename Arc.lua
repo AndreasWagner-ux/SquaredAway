@@ -364,8 +364,12 @@ do
 			if t.SetRotation then pcall(t.SetRotation, t, w + math.pi / 2) end
 		end
 	end
+	local ist = false
 	function Ring.Zeigen(an)
-		for _, t in ipairs(punkte) do t:SetShown(an and true or false) end
+		an = an and true or false
+		if an == ist then return end
+		ist = an
+		for _, t in ipairs(punkte) do t:SetShown(an) end
 	end
 end
 
@@ -547,6 +551,14 @@ do
 		return UnitExists("target") and UnitCanAttack("player", "target") and not UnitIsDeadOrGhost("target")
 	end
 
+	-- the names and the weapon only now and then, the range itself ten times a second
+	-- (the name of the rank you use; German: "Göttliche Pein", not "Heilige Pein")
+	local Name = Arc.Merken(function(id)
+		local hoch = Arc.HoechsterRang and Arc.HoechsterRang(id) or id
+		return (not WAFFE[id] or HatWaffe(WAFFE[id])) and SpellName(hoch) or nil
+	end, 2)
+	Arc.Sparsam(t)
+	Arc.Sparsam(text, true)
 	local seit = 0
 	local function Pruefen()
 		if not db or db.reichweiteAus or aus or #liste == 0 then p:Hide(); return end
@@ -559,9 +571,7 @@ do
 		end
 		local treffer, bekannt
 		for _, id in ipairs(liste) do
-			-- the name of the rank you use (German: "Göttliche Pein", not "Heilige Pein")
-			local hoch = Arc.HoechsterRang and Arc.HoechsterRang(id) or id
-			local name = (not WAFFE[id] or HatWaffe(WAFFE[id])) and SpellName(hoch) or nil
+			local name = Name(id)
 			local r = InRange(name)
 			if r ~= nil then bekannt = bekannt or name end
 			if r then treffer = name; break end
@@ -659,8 +669,10 @@ Layout = function()
 end
 Arc.SetzeLayout(Layout)
 
+local tempo = Arc.tempo
 local function Zeichnen()
 	if not db then return end
+	tempo.blinkt, tempo.zuegig, tempo.sofort = false, false, false
 	-- the dot goes with the arcs; the way back is the minimap button (or /sqa)
 	Punkt.Zeigen(not aus and not db.bogenAus and not Versteckt())
 	if aus or db.bogenAus then f:Hide(); warnung:Hide(); return end
@@ -715,6 +727,7 @@ local function Zeichnen()
 		end
 	end
 
+	if segenFehlt or auraFehlt then tempo.blinkt = true end
 	-- Meldung in der Mitte, blinkt im selben Takt
 	local zeilen = {}
 	if auraFehlt then zeilen[#zeilen + 1] = "Keine Aura aktiv!" end
@@ -722,6 +735,7 @@ local function Zeichnen()
 	for _, z in ipairs(Extra.Zeichnen(puls)) do zeilen[#zeilen + 1] = z end
 	for _, z in ipairs(Jaeger.Zeichnen(puls)) do zeilen[#zeilen + 1] = z end
 	if #zeilen > 0 then
+		tempo.blinkt = true
 		warnText:SetText(table.concat(zeilen, "\n"))
 		warnung:SetAlpha(puls)
 		warnung:Show()
@@ -851,7 +865,7 @@ local takt = 0
 f:SetScript("OnUpdate", function(_, el)
 	Extra.Aktionsleisten(el)
 	takt = takt + el
-	if takt < 0.05 then return end
+	if takt < Arc.Tempo() then return end
 	takt = 0
 	Zeichnen()
 end)
@@ -896,7 +910,7 @@ end
 
 local function Nachpruefen(grund)
 	if ImKampf() then return end
-	local liste = BuffsLesen()
+	local liste = BuffsLesen(true)
 	if not liste then return end
 	local siegel, aura, segen
 	for _, a in ipairs(liste) do
@@ -953,6 +967,7 @@ Extra.Nachpruefen = function() Nachpruefen() end
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
 ev:SetScript("OnEvent", function(self, event, a1, a2, a3)
+	tempo.sofort = true -- something happened: draw at once, not only at the next turn
 	if event == "PLAYER_LOGIN" then
 		SquaredAwayDB = SquaredAwayDB or {}
 		-- First start: take over the SiegelBogen settings as they are
@@ -1338,6 +1353,13 @@ do
 	local function MenueFuellen(k, b, s)
 		local m, liste = k.menue, k.auswahl() or {}
 		local n = math.min(#liste, MENUE_MAX)
+		-- nothing new since the last time: leave it alone
+		local merk = {}
+		for i = 1, n do merk[i] = liste[i] .. ":" .. (Arc.HoechsterRang(liste[i]) or 0) end
+		merk[#merk + 1] = ("%.1f %.1f %.1f"):format(b.klickX or 0, b.klickY or 0, b:GetWidth() or 0)
+		local jetzt = table.concat(merk, " ")
+		if m.stand == jetzt and GetTime() - (m.um or 0) < 10 then return end
+		m.stand, m.um = jetzt, GetTime()
 		m:SetAttribute("anzahl", n)
 		b.menueAnzahl = n
 		if n < 2 then m:Hide() return end
@@ -1481,6 +1503,10 @@ do
 		end
 	end
 
+	-- only what is different (read from the button: the menu changes spell1 by itself)
+	local function Setze(b, name, wert)
+		if b:GetAttribute(name) ~= wert then b:SetAttribute(name, wert) end
+	end
 	local function Aktualisieren()
 		if InCombatLockdown() then return end
 		if aus then
@@ -1493,40 +1519,44 @@ do
 			if s:IsVisible() and s:GetCenter() then
 				local x, y = s:GetCenter()
 				local sc = s:GetEffectiveScale() / uiScale
-				b:ClearAllPoints()
-				b:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x * sc, y * sc)
-				b:SetSize(s:GetWidth() * sc, s:GetHeight() * sc)
+				local kx, ky, kw, kh = x * sc, y * sc, s:GetWidth() * sc, s:GetHeight() * sc
+				if kx ~= b.klickX or ky ~= b.klickY or kw ~= b.klickW or kh ~= b.klickH then
+					b.klickX, b.klickY, b.klickW, b.klickH = kx, ky, kw, kh
+					b:ClearAllPoints()
+					b:SetPoint("CENTER", UIParent, "BOTTOMLEFT", kx, ky)
+					b:SetSize(kw, kh)
+				end
 				local id, slot, zusatz = k.ziel()
 				if k.art == "spell" then
 					local name = id and SpellName(id)
 					if name and not Geheim(name) then
 						-- the exact rank by its ID; without a known rank by name as before
 						local rangID, rang = Arc.HoechsterRang(id)
-						b:SetAttribute("spell1", rang and rangID or name)
+						Setze(b, "spell1", rang and rangID or name)
 						b.itemName = rang and (name .. " (" .. (RANK or "Rang") .. " " .. rang .. ")") or name
 						b.zusatz = " wirken"
 					else
-						b:SetAttribute("spell1", nil)
+						Setze(b, "spell1", nil)
 						b.itemName = nil
 					end
 				elseif id then
-					b:SetAttribute("item1", "item:" .. id)
-					b:SetAttribute("target-slot", slot)
+					Setze(b, "item1", "item:" .. id)
+					Setze(b, "target-slot", slot)
 					b.itemName = ItemName(id) or ("Gegenstand " .. id)
 					b.zusatz = zusatz or ""
 				else
-					b:SetAttribute("item1", nil)
-					b:SetAttribute("target-slot", nil)
+					Setze(b, "item1", nil)
+					Setze(b, "target-slot", nil)
 					b.itemName = nil
 				end
 				if k.zweit then
 					local zid = k.zweit()
 					local zname = zid and SpellName(zid)
 					if zname and not Geheim(zname) then
-						b:SetAttribute("spell2", zname)
+						Setze(b, "spell2", zname)
 						b.zweitName = zname
 					else
-						b:SetAttribute("spell2", nil)
+						Setze(b, "spell2", nil)
 						b.zweitName = nil
 					end
 				end

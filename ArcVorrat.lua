@@ -212,6 +212,7 @@ do
 	end
 
 	-- bester Gegenstand: (dabei, irgendeiner) nach Wertung
+	local Merken = Arc.Merken -- searches are kept until the bags or something else changes
 	local function Bester(filter, wertung)
 		local stufe = UnitLevel("player") or 1
 		local dabei, irgend, dw, iw
@@ -340,15 +341,15 @@ do
 	end
 
 	-- best food from the database for your level and class (for the suggestion)
-	local function BestesEssen()
+	local BestesEssen = Merken(function()
 		return Bester(function(d) return d.kind == "food" end,
 			function(d, id)
 				local info = EssenLesen(id)
 				if not info or info.vorlaeufig or info.wert <= 0 then return nil end
 				return info.wert * 100 + (d.lvl or 0)
 			end)
-	end
-	local function TaschenIDs()
+	end, 2)
+	local TaschenIDs = Merken(function()
 		local ids = {}
 		local numSlots = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
 		local itemID = (C_Container and C_Container.GetContainerItemID) or GetContainerItemID
@@ -360,7 +361,7 @@ do
 			end
 		end
 		return ids
-	end
+	end, 2)
 
 	-- a drink (water, juice): its item spell is "Drink" / "Trinken" (10 Dec 2026: water you
 	-- drank was kept as your last food, and a click on the food icon drank it)
@@ -373,7 +374,7 @@ do
 	Vorrat.IstGetraenk = IstGetraenk
 
 	-- bestes Buff-Essen, das du dabei hast; sonst das zuletzt gegessene
-	local function TaschenEssen()
+	local TaschenEssen = Merken(function()
 		local stufe = UnitLevel("player") or 1
 		local best, bestWert
 		for id in pairs(TaschenIDs()) do
@@ -393,7 +394,7 @@ do
 			best = db.letztesEssen
 		end
 		return best
-	end
+	end, 2)
 
 
 	-- nach einem Zauber: war es Essen aus der Tasche? Dann merken.
@@ -411,6 +412,7 @@ do
 						-- a drink or conjured food (its own icon): nothing to remember
 					elseif subID == 5 then
 						db.letztesEssen = id
+						Arc.Neu()
 						gegessenUm = GetTime()
 						benutzt = { id = id, um = GetTime(), art = "essen" }
 					else
@@ -502,7 +504,7 @@ do
 	end
 
 	-- wie BesterWert, aber auch selbst gelernte Elixiere und Rollen aus der Tasche
-	local function BesterWertAlle(key)
+	local BesterWertAlle = Merken(function(key)
 		local dabei, bestes = BesterWert(key)
 		local function Menge(id)
 			local d = ITEMS[id]
@@ -521,18 +523,18 @@ do
 			end
 		end
 		return dabei, bestes
-	end
+	end, 2)
 
 	-- Mystic kits (spell power) only for pure casters, who prefer them at the
 	-- same armor (same rule as the shopping list in Core.lua)
 	local CASTER = (KLASSE == "MAGE" or KLASSE == "PRIEST" or KLASSE == "WARLOCK")
-	local function BestesSet(itemLevel)
+	local BestesSet = Merken(function(itemLevel)
 		return Bester(function(d)
 			return d.kind == "kit" and (not d.caster or CASTER) and (d.minIlvl or 0) <= (itemLevel or 0)
 		end, function(d) return (d.armor or 0) * 1000 + ((d.caster and CASTER) and 100 or 0) + (d.lvl or 0) + 1 end)
-	end
+	end, 2)
 
-	local function SetStatus()
+	local SetStatus = Merken(function()
 		local hat, gesamt, plaetze = 0, 0, {}
 		for _, p in ipairs(KIT_PLAETZE) do
 			local ok, link = pcall(GetInventoryItemLink, "player", p[1])
@@ -544,7 +546,7 @@ do
 			end
 		end
 		return hat, gesamt, plaetze
-	end
+	end, 2)
 
 	local function Zeile(id)
 		local n = GetItemCountFn(id) or 0
@@ -781,14 +783,14 @@ do
 				ist[id] = ja
 				return ja
 			end
-			local function Zauber()
+			local Zauber = Merken(function()
 				for _, id in ipairs(c.zauber) do
 					if (IsPlayerSpell and IsPlayerSpell(id)) or (IsSpellKnown and IsSpellKnown(id)) then return id end
 				end
-			end
+			end, 2)
 			local function Kennt() return Zauber() ~= nil end
 			-- best one you can use, and how many of them you carry in all
-			local function Ziel()
+			local Ziel = Merken(function()
 				local best, rang, alle = nil, 99, 0
 				for id in pairs(TaschenIDs()) do
 					if Passt(id) then
@@ -799,7 +801,7 @@ do
 					end
 				end
 				return best, alle
-			end
+			end, 2)
 			local k = Symbol(c.name, c.key .. "X", c.key .. "Y", function()
 				GameTooltip:ClearLines()
 				local id, alle = Ziel()
@@ -849,7 +851,7 @@ do
 	end
 
 	-- best bandage you can use: id, heal, count; second value: any bandage carried
-	local function BesterVerband()
+	local BesterVerband = Merken(function()
 		local best, bestHeil, irgendeiner
 		for id in pairs(TaschenIDs()) do
 			local istVerband = VERBAENDE[id] ~= nil
@@ -866,7 +868,7 @@ do
 			end
 		end
 		return best, irgendeiner
-	end
+	end, 2)
 
 	-- seconds left of "Recently Bandaged" (0 = ready)
 	local function VerbandSperre()
@@ -996,7 +998,7 @@ do
 	end
 
 	-- best healing potion you can use; second value: any healing potion carried
-	local function BesterTrank()
+	local BesterTrank = Merken(function()
 		local best, bestHeil, irgendeiner
 		for id in pairs(TaschenIDs()) do
 			local istTrank = HEILTRAENKE[id] ~= nil
@@ -1013,10 +1015,10 @@ do
 			end
 		end
 		return best, irgendeiner
-	end
+	end, 2)
 
 	-- best mana potion you can use; second value: any mana potion carried
-	local function BesterManatrank()
+	local BesterManatrank = Merken(function()
 		local best, bestMana, irgendeiner
 		for id in pairs(TaschenIDs()) do
 			local istTrank = MANATRAENKE[id] ~= nil
@@ -1033,7 +1035,7 @@ do
 			end
 		end
 		return best, irgendeiner
-	end
+	end, 2)
 
 	-- seconds left of the potion cooldown (0 = ready)
 	local function TrankSperre(id)
@@ -1124,11 +1126,11 @@ do
 		windIDs[id] = ja
 		return ja
 	end
-	local function Windstein()
+	local Windstein = Merken(function()
 		for id in pairs(TaschenIDs()) do
 			if IstWindstein(id) then return id end
 		end
-	end
+	end, 2)
 	local istSkyborne = false
 	do
 		local name, datei = UnitRace("player")
@@ -1152,7 +1154,7 @@ do
 	-- 15 Dec 2026 (Andreas, in Darnassus): before, "the game says the stone is usable" counted
 	-- too and was remembered for the whole continent, so the icon came up outside the isle.
 	local KARTE_ZEPHRAS = 2521
-	local function AufZephyr()
+	local AufZephyr = Merken(function()
 		if SquaredAwayDB and SquaredAwayDB.zephyrInstanz then SquaredAwayDB.zephyrInstanz = nil end -- old, wrong memory
 		for _, fn in ipairs({ GetRealZoneText, GetZoneText }) do
 			if fn then
@@ -1170,7 +1172,7 @@ do
 			if type(karte) ~= "number" or karte == 0 then return false end
 		end
 		return false
-	end
+	end, 2)
 	Vorrat.AufZephyr = AufZephyr
 	-- the windstone icon (Andreas, 10 Dec 2026): only with a stone in the bags, on the isle
 	function Vorrat.WindDa() return (Windstein() and AufZephyr()) and true or false end
@@ -1249,12 +1251,12 @@ do
 		return ((IsPlayerSpell and IsPlayerSpell(id)) or (IsSpellKnown and IsSpellKnown(id))) and true or false
 	end
 	-- the spell of this icon you know (nil = not learned yet)
-	local function HeilID(h)
+	local HeilID = Merken(function(h)
 		for _, id in ipairs(h.ids) do
 			if Kennt(id) then h.id = id; return id end
 		end
 		h.id = nil
-	end
+	end, 2)
 	local HoechsterRang = Arc.HoechsterRang -- from the spellbook (ArcBasis.lua)
 	Vorrat.HeilID = HeilID
 	for _, h in ipairs(HEILE) do

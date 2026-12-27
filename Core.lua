@@ -1154,7 +1154,7 @@ local function ShowAmmoText()
 end
 
 C_Timer.NewTicker(1, function()
-    if disabled or not db then return end
+    if disabled or not db or ns.ArcAktiv then return end -- the arcs show it, the strip is hidden
     ShowAmmoText()
     UpdateTimer(foodButton)
     UpdateTimer(boostButton)
@@ -1564,6 +1564,13 @@ local function Update()
     UpdateAspect()
     aspectAlert.UpdatePetPassive()
     if RefreshDB then RefreshDB() end
+    -- 27 Dec 2026: with the arcs on this strip is never shown, so nothing below is needed
+    -- (it searched all items and read tooltips at every change of a buff)
+    if ns.ArcAktiv then
+        if MinimapIcon then MinimapIcon() end
+        for _, e in ipairs(buttons) do if e.button:IsShown() then e.button:Hide() end end
+        return
+    end
     if InCombatLockdown() or UnitAffectingCombat("player") then
         for _, e in ipairs(buttons) do e.button:Hide() end
         return
@@ -3431,8 +3438,9 @@ events:SetScript("OnEvent", function(self, event, arg1)
         ScanBags()
         HookTooltips()
 
-        self:RegisterEvent("UNIT_AURA")
-        self:RegisterEvent("UNIT_INVENTORY_CHANGED")
+        -- only you and your pet, not everybody around you
+        self:RegisterUnitEvent("UNIT_AURA", "player", "pet")
+        self:RegisterUnitEvent("UNIT_INVENTORY_CHANGED", "player", "pet")
         self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
         self:RegisterEvent("PLAYER_LEVEL_UP")
         self:RegisterEvent("PLAYER_REGEN_DISABLED")
@@ -3445,10 +3453,10 @@ events:SetScript("OnEvent", function(self, event, arg1)
         self:RegisterEvent("MERCHANT_CLOSED")
         self:RegisterEvent("MERCHANT_UPDATE")
         self:RegisterEvent("GET_ITEM_INFO_RECEIVED")
-        self:RegisterEvent("UNIT_PET")
-        self:RegisterEvent("UNIT_HEALTH")
+        self:RegisterUnitEvent("UNIT_PET", "player")
+        self:RegisterUnitEvent("UNIT_HEALTH", "pet")
         self:RegisterEvent("PET_UI_UPDATE")
-        pcall(self.RegisterEvent, self, "UNIT_HAPPINESS")
+        pcall(self.RegisterUnitEvent, self, "UNIT_HAPPINESS", "pet")
         self:RegisterEvent("PLAYER_DEAD")
         self:RegisterEvent("PLAYER_ALIVE")
         self:RegisterEvent("PLAYER_UNGHOST")

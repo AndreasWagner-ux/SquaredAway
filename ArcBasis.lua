@@ -52,6 +52,87 @@ local function Versteckt()
 	return (db.kampfAus and ImKampf()) or (db.instanzAus and InInstanz()) or false
 end
 
+---------------------------------------------------------------------------
+-- Less work for the computer (27 Dec 2026, Andreas: 5 % CPU). Three tools:
+--   Sparsam(t, text): a texture (or text = true: a text) only passes a colour, picture or word on when it is new
+--   Merken(fn, sec): keeps the answer of a search (bags, item list) until something changes
+--     (Neu: bags, gear, spells, level, fight, zone) or it is sec seconds old
+--   Arc.Tempo(): how soon Arc.lua draws again: usually 5 times a second, 20 times while
+--     something flashes or right after a cast (the numbers and arcs need no more)
+---------------------------------------------------------------------------
+local function Sparsam(t, text)
+	local setVC, setTex, setGrau, zeigen, weg = t.SetVertexColor, t.SetTexture, t.SetDesaturated, t.Show, t.Hide
+	local setText, setTC = t.SetText, t.SetTextColor
+	if not text then
+		local r, g, b, a
+		t.SetVertexColor = function(self, nr, ng, nb, na)
+			na = na or 1
+			if nr == r and ng == g and nb == b and na == a then return end
+			r, g, b, a = nr, ng, nb, na
+			setVC(self, nr, ng, nb, na)
+		end
+		local bild, grau
+		t.SetTexture = function(self, neu, ...)
+			if Geheim(neu) then bild = nil; return setTex(self, neu, ...) end
+			if neu ~= nil and neu == bild then return end
+			bild = neu
+			return setTex(self, neu, ...)
+		end
+		t.SetDesaturated = function(self, neu)
+			if Geheim(neu) then grau = nil; return setGrau(self, neu) end
+			neu = neu and true or false
+			if neu == grau then return end
+			grau = neu
+			setGrau(self, neu)
+		end
+		local da
+		t.Show = function(self) if da ~= true then da = true; zeigen(self) end end
+		t.Hide = function(self) if da ~= false then da = false; weg(self) end end
+	else
+		local wort, r, g, b, a
+		t.SetText = function(self, neu)
+			if Geheim(neu) then wort = nil; return setText(self, neu) end
+			if neu ~= nil and neu == wort then return end
+			wort = neu
+			setText(self, neu)
+		end
+		t.SetTextColor = function(self, nr, ng, nb, na)
+			na = na or 1
+			if nr == r and ng == g and nb == b and na == a then return end
+			r, g, b, a = nr, ng, nb, na
+			setTC(self, nr, ng, nb, na)
+		end
+	end
+	return t
+end
+
+local stand = 0
+local function Neu() stand = stand + 1 end
+local function Merken(fn, sek)
+	local alt = {}
+	return function(a)
+		local k = a == nil and "" or a
+		local e, jetzt = alt[k], GetTime()
+		if e and e.stand == stand and jetzt - e.um < sek then return e[1], e[2], e[3] end
+		e = e or {}
+		e.stand = stand
+		e[1], e[2], e[3] = fn(a)
+		e.um = jetzt
+		alt[k] = e
+		return e[1], e[2], e[3]
+	end
+end
+do
+	local h = CreateFrame("Frame")
+	for _, n in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP", "SPELLS_CHANGED",
+		"SKILL_LINES_CHANGED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "PLAYER_ENTERING_WORLD",
+		"ZONE_CHANGED", "ZONE_CHANGED_NEW_AREA" }) do pcall(h.RegisterEvent, h, n) end
+	pcall(h.RegisterUnitEvent, h, "UNIT_INVENTORY_CHANGED", "player")
+	h:SetScript("OnEvent", Neu)
+end
+
+local tempo = { blinkt = false, zuegig = false, sofort = false }
+
 local function SpellName(id)
 	if C_Spell and C_Spell.GetSpellName then
 		local ok, n = pcall(C_Spell.GetSpellName, id)
@@ -82,7 +163,7 @@ local function ItemName(id)
 end
 
 -- Buffs lesen, nur wenn das Spiel es erlaubt; sonst nil ("weiß nicht")
-local function BuffsLesen()
+local function BuffsHolen()
 	if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
 	if C_Secrets and C_Secrets.ShouldAurasBeSecret then
 		local ok, geheim = pcall(C_Secrets.ShouldAurasBeSecret)
@@ -108,6 +189,14 @@ local function BuffsLesen()
 			anzahl = not Geheim(a.applications) and a.applications or nil }
 	end
 	return liste
+end
+
+-- the list is kept for up to a second; frisch = read it again now (after UNIT_AURA)
+local buffListe, buffUm
+local function BuffsLesen(frisch)
+	if not frisch and buffUm and GetTime() - buffUm < 1 and not ImKampf() then return buffListe end
+	buffListe, buffUm = BuffsHolen(), GetTime()
+	return buffListe
 end
 
 ---------------------------------------------------------------------------
@@ -139,7 +228,7 @@ local function Bogen(radius, dicke)
 		local t = f:CreateTexture(nil, "ARTWORK")
 		t:SetTexture("Interface\\Buttons\\WHITE8x8")
 		t:SetSize(laenge + 1, dicke)
-		punkte[i] = t
+		punkte[i] = Sparsam(t)
 	end
 	return punkte
 end
@@ -189,6 +278,13 @@ local function Symbol(globalName, keyX, keyY, tooltip)
 	k.bild = k:CreateTexture(nil, "ARTWORK")
 	k.bild:SetAllPoints()
 	k.bild:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	Sparsam(k.bild)
+	local setAlpha, deck = k.SetAlpha, nil
+	k.SetAlpha = function(self, a)
+		if a == deck then return end
+		deck = a
+		setAlpha(self, a)
+	end
 	-- Rahmen wie bei den Aktionsleisten
 	k.rahmen = k:CreateTexture(nil, "OVERLAY", nil, -1)
 	k.rahmen:SetTexture("Interface\\Buttons\\UI-Quickslot2")
@@ -212,8 +308,14 @@ local function Symbol(globalName, keyX, keyY, tooltip)
 	k.text:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
 	k.text:SetPoint("CENTER", streifen, "CENTER", 0, 0)
 	-- Streifen nur zeigen, wenn eine Zahl da ist
+	Sparsam(k.text, true)
 	local setText = k.text.SetText
+	local wort, ohne
 	k.text.SetText = function(self, t)
+		if not Geheim(t) then
+			if t ~= nil and t == wort and ohne == self.ohneStreifen then return end
+			wort, ohne = t, self.ohneStreifen
+		else wort = nil end
 		setText(self, t)
 		if t and t ~= "" and not self.ohneStreifen then streifen:Show() else streifen:Hide() end
 	end
@@ -249,6 +351,8 @@ end
 -- Thin 1px border around an icon: green = active, red = missing
 local RAND_GRUEN, RAND_ROT = { 0.15, 0.9, 0.2 }, { 0.95, 0.1, 0.1 }
 local function RandFarbe(k, gut)
+	gut = gut or false
+	if k.duennRand and k.randGut == gut then return end
 	if not k.duennRand then
 		k.duennRand = {}
 		for i = 1, 4 do
@@ -285,6 +389,8 @@ local function Fluessig(k, art, rest, dauer, fertig, leeren)
 		end
 	end
 	if not k.fl then return end
+	-- a short time left: draw a bit more often, so the level moves smoothly
+	if rest and rest > 0 and (leeren and (dauer or 60) or math.max(dauer or 0, rest)) <= 45 then tempo.zuegig = true end
 	if leeren then
 		local fenster = math.min(60, (dauer or 60) / 3)
 		if rest and rest > 0 and rest <= fenster and not (db and db.fluessigAus) then
@@ -420,6 +526,14 @@ Arc.GetItemIconFn = GetItemIconFn
 Arc.GetItemSpellFn = GetItemSpellFn
 Arc.ItemName = ItemName
 Arc.BuffsLesen = BuffsLesen
+Arc.Sparsam = Sparsam
+Arc.Merken = Merken
+Arc.Neu = Neu
+Arc.tempo = tempo
+function Arc.Tempo()
+	if tempo.blinkt or tempo.sofort or (db and db.ziehen) or ns.ArcVerschieben then return 0.05 end
+	return tempo.zuegig and 0.1 or 0.2
+end
 Arc.f = f
 Arc.alleBoegen = alleBoegen
 Arc.T = T
@@ -440,6 +554,12 @@ Arc.ZauberTooltip = ZauberTooltip
 -- Returns id, rank; rank is nil when the book gives none (then cast by name as before).
 do
 	local buch, gelesen = {}, nil
+	-- the book only changes with SPELLS_CHANGED; some ranks come late, so for half a minute
+	-- after it every 3 s, later once a minute
+	local oftBis = 0
+	local horch = CreateFrame("Frame")
+	for _, n in ipairs({ "SPELLS_CHANGED", "PLAYER_ENTERING_WORLD", "LEARNED_SPELL_IN_TAB", "PLAYER_LEVEL_UP" }) do pcall(horch.RegisterEvent, horch, n) end
+	horch:SetScript("OnEvent", function() oftBis = GetTime() + 30 end)
 	-- 18 Dec 2026 (Andreas): in the German client rank 1 of Smite has another name ("Heilige
 	-- Pein", from rank 2 on "Göttliche Pein"), so the name alone does not find the higher rank
 	local GRUPPE = {}
@@ -476,8 +596,7 @@ do
 	end
 	function Arc.HoechsterRang(id)
 		if not id then return end
-		-- the book only changes when you learn something: every 3 s is enough
-		if not InCombatLockdown() and (not gelesen or GetTime() - gelesen > 3) then
+		if not InCombatLockdown() and (not gelesen or GetTime() - gelesen > (GetTime() < oftBis and 3 or 60)) then
 			gelesen = GetTime()
 			pcall(Lesen)
 		end

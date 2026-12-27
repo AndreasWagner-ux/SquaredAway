@@ -54,7 +54,7 @@ local function ItemInfo(id)
 end
 
 -- the potion in a slot: itemID and colour, or nil
-local function Trank(slot)
+local function TrankSuchen(slot)
 	if not (slot and GetActionInfo) then return nil end
 	local art, id = GetActionInfo(slot)
 	if art ~= "item" or not id then return nil end
@@ -63,6 +63,20 @@ local function Trank(slot)
 	local tex = (GetActionTexture and GetActionTexture(slot)) or icon
 	local farbe = (ns.TrankFarben and (ns.TrankFarben[tex] or ns.TrankFarben[icon])) or STANDARD
 	return id, farbe
+end
+
+-- what is in a slot is kept until the bars change (27 Dec 2026)
+local plaetze, plaetzeUm = {}, 0
+local function Trank(slot)
+	if not slot then return nil end
+	if GetTime() - plaetzeUm > 5 then wipe(plaetze); plaetzeUm = GetTime() end
+	local e = plaetze[slot]
+	if e == nil then
+		local id, farbe = TrankSuchen(slot)
+		e = id and { id, farbe } or false
+		plaetze[slot] = e
+	end
+	if e then return e[1], e[2] end
 end
 
 local function Abklingen(id)
@@ -118,7 +132,8 @@ local Tick -- set below
 local function Starten()
 	if laufend then return end
 	laufend = true
-	ticker = C_Timer.NewTicker(0.05, function() Tick() end)
+	-- the level needs minutes from empty to full: five times a second is smooth
+	ticker = C_Timer.NewTicker(0.2, function() Tick() end)
 end
 local function Stoppen()
 	if not laufend then return end
@@ -168,9 +183,14 @@ for _, n in ipairs({ "PLAYER_ENTERING_WORLD", "ACTIONBAR_UPDATE_COOLDOWN", "BAG_
 	"ACTIONBAR_SLOT_CHANGED", "ACTIONBAR_PAGE_CHANGED", "UPDATE_BONUS_ACTIONBAR", "PLAYER_REGEN_ENABLED" }) do
 	pcall(ev.RegisterEvent, ev, n)
 end
+-- these messages come in bursts, several with every spell: one look for all of them
+local geplant = false
 ev:SetScript("OnEvent", function(_, event)
 	if event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_REGEN_ENABLED" then Sammeln() end
-	Tick()
+	if event ~= "ACTIONBAR_UPDATE_COOLDOWN" and event ~= "BAG_UPDATE_COOLDOWN" then wipe(plaetze) end
+	if geplant or laufend then return end
+	geplant = true
+	C_Timer.After(0.2, function() geplant = false; Tick() end)
 end)
 
 -- for the settings switch: apply at once
