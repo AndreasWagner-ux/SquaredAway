@@ -353,6 +353,7 @@ if locale == "deDE" then
     L["Holy Light"] = "Heiliges Licht"
     L["Flash of Light"] = "Lichtblitz"
     L["Heal"] = "Heilung"
+    L["Flash Heal"] = "Blitzheilung"
     L["Renew"] = "Erneuerung"
     L["Power Word: Shield"] = "Machtwort: Schild"
     L["Power Word: Shield on you with the time left. When it is gone, the red seconds say when you can be shielded again. A click casts it on you."] = "Machtwort: Schild auf dir mit Restzeit.\n\nIst er weg, zeigen die roten Sekunden, wann du wieder einen bekommen kannst. Klick wirkt ihn auf dich."

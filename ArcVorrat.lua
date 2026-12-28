@@ -1239,6 +1239,7 @@ do
 		},
 		PRIEST = {
 			{ key = "pheil", label = "Heal", ids = { 2060, 2054, 2050 } },
+			{ key = "pblitz", label = "Flash Heal", ids = { 2061 } }, -- 28 Dec 2026, Andreas
 			{ key = "erneuerung", label = "Renew", ids = { 139 }, hot = 15 },
 		},
 		SHAMAN = {

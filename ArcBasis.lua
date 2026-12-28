@@ -468,7 +468,7 @@ end
 local SYMBOL_KEYS = { "icon", "segen", "siegel", "stein", "essen", "set", "werte", "heim",
 	"verband", "trank", "mana", "elune", "schlachtruf", "munition", "aspekt", "tier",
 	"blutrausch", "berserker", "eureka", "leyline", "mdw", "dornen", "wind", "reichweite", "heilber", "verjuengung",
-	"hlicht", "lblitz", "pheil", "erneuerung", "welle", "kwelle", "ruestung", "intelligenz", "wasser", "brot",
+	"hlicht", "lblitz", "pheil", "pblitz", "erneuerung", "welle", "kwelle", "ruestung", "intelligenz", "wasser", "brot",
 	"seele", "ifeuer", "willen", "dhaut", "daemon", "wzauber", "wzauber1", "wzauber2", "wzauber3", "wzauber4", "schild", "mwschild",
 	"terde", "tfeuer", "twasser", "tluft" }
 local function SymboleZurueck()

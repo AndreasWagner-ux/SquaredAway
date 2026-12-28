@@ -1,5 +1,21 @@
 # Changelog
 
+## Version 0.4.14
+
+28 December 2026 / 28. Dezember 2026
+
+No new files: a /reload is enough.
+
+### English
+
+- **Priest: Flash Heal** has its own icon in the lower right, between Heal and Renew, as soon as you have learned it. A click casts the highest rank you know on you. You can switch it off in the setup under "Icons".
+
+### Deutsch
+
+Keine neuen Dateien: ein /reload reicht.
+
+- **Priester: Blitzheilung** hat jetzt ein eigenes Icon unten rechts, zwischen Heilung und Erneuerung, sobald du sie gelernt hast. Ein Klick wirkt den höchsten Rang, den du kannst, auf dich. Abschalten kannst du es im Setup unter "Icons".
+
 ## Version 0.4.13
 
 27 December 2026 / 27. Dezember 2026

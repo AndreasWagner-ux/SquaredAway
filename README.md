@@ -36,7 +36,7 @@ The icons sit on fixed places around the arcs, the same for every class. Slot 1 
 | Lower left (from 7 o'clock up) | Class icons in arc order (hunter: ammo, aspect, pet; paladin: seal, aura, blessing; warrior: Battle Shout; druid: Mark of the Wild, Thorns; mage: armor spell, Arcane Intellect; priest: Fortitude, Inner Fire, Divine Spirit, Shield; warlock: demon armor, demon; shaman: weapon imbue, shield), then your race ability (Elune's Light, Blood Fury, Berserking, Eureka!, Read Leyline) |
 | Upper left (from 9 o'clock up) | Weapon, food, armor kits, stat buffs, hearthstone |
 | Upper right (from 3 o'clock up) | Shaman: earth, fire, water and air totem. Empty for other classes |
-| Lower right (from 5 o'clock up) | Bandage, healing potion, mana potion (classes with mana), heals (druid: Healing Touch, Rejuvenation; paladin: Holy Light, Flash of Light; priest: Heal, Renew; shaman: Healing Wave, Lesser Healing Wave), windstone (Skyborne) always last. No empty slots here: what your character does not have (or what you switch off) gives up its place |
+| Lower right (from 5 o'clock up) | Bandage, healing potion, mana potion (classes with mana), heals (druid: Healing Touch, Rejuvenation; paladin: Holy Light, Flash of Light; priest: Heal, Flash Heal, Renew; shaman: Healing Wave, Lesser Healing Wave), windstone (Skyborne) always last. No empty slots here: what your character does not have (or what you switch off) gives up its place |
 
 All icons line up on an invisible ring just outside the arcs, so the gaps are even.
 
