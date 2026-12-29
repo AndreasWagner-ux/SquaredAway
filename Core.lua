@@ -800,6 +800,8 @@ local function AmmoStatus(buyId)
         st.free = math.min(st.free, math.max(0, st.capacity - (buyId and (st.counts[buyId] or 0) or st.count)))
     end
     st.ratio = st.capacity > 0 and math.min(1, st.count / st.capacity) or 0
+    -- red: under 200 shots or 15 %. Who only wants to carry one stack is not red from the first shot on.
+    st.low = st.count < math.min(200, st.capacity / 2) or st.ratio < 0.15
     return st
 end
 
@@ -1295,7 +1297,7 @@ ammoButton.Lines = function()
         return
     end
     local r, g, bl = 0.4, 1, 0.4
-    if st.count < 200 or st.ratio < 0.15 then r, g, bl = 1, 0.4, 0.4 elseif st.ratio < 0.5 then r, g, bl = 1, 0.82, 0 end
+    if st.low then r, g, bl = 1, 0.4, 0.4 elseif st.ratio < 0.5 then r, g, bl = 1, 0.82, 0 end
     GameTooltip:AddLine((st.kind == "arrow" and L["Arrows: %d / %d"] or L["Bullets: %d / %d"]):format(st.count, st.capacity), r, g, bl)
     if st.main then
         local dps = AmmoDPS(st.main)
@@ -1407,6 +1409,12 @@ ns.Hunter = {
         db.ammoStacks = (n and n > 0) and n or nil
         if merchantOpen then ScanMerchantAmmo() end
         QueueUpdate()
+    end,
+    -- for the slider in the setup (29 Dec 2026): slots of the quiver (0 = none), stack size, kind
+    AmmoPlace = function()
+        local st = db and AmmoStatus()
+        if not st then return nil end
+        return st.quiverSlots, StackSize(st.main or 2512), st.kind
     end,
     MinimapHidden = function() return db and db.minimapHidden end,
 }
@@ -1619,7 +1627,7 @@ local function Update()
             if ammoOffer.worse then ammoButton.timer:SetTextColor(0.6, 0.6, 0.6)
             else ammoButton.timer:SetTextColor(0.4, 1, 0.4) end
         else
-            local state = (ammo.count < 200 or ammo.ratio < 0.15) and "missing" or ammo.ratio < 0.5 and "warn" or "ok"
+            local state = ammo.low and "missing" or ammo.ratio < 0.5 and "warn" or "ok"
             if ammo.quiverSlots == 0 and state == "ok" then state = "warn" end -- no quiver: yellow
             SetState(ammoButton, state, ammo.main)
             ammoButton:SetTimer(ShortCount(ammo.count))

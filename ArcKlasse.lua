@@ -59,7 +59,7 @@ do
 		-- Buff "Energized": 15 s, near a ley line much longer. German spell name not known yet:
 		-- if none of the names fits, the spellbook is searched for "ley" + "lin".
 		{
-			key = "leyline", label = "Read Ley Line",
+			key = "leyline", label = "Read Ley Line", ids = { 1259705 }, -- the same spell as the arrow (Ley.lua)
 			namen = { "read ley line", "read leyline", "ley-linie lesen", "leylinie lesen", "ley linie lesen",
 				"kraftlinie lesen" },
 			buffNamen = { "energized", "energiegeladen", "energetisiert", "eingestimmt", "attuned" },
@@ -334,6 +334,13 @@ do
 			local jetzt = GetTime()
 			if e.ende and e.ende > jetzt then
 				GameTooltip:AddLine("Aktiv: noch " .. RestText(e.ende - jetzt), e.farbe[1], e.farbe[2], e.farbe[3])
+				if e.dauerWechselt then
+					if e.cdEnde and e.cdEnde > jetzt then
+						GameTooltip:AddLine((T("Can be renewed in %s (cooldown).")):format(RestText(e.cdEnde - jetzt)), 1, 0.3, 0.3)
+					else
+						GameTooltip:AddLine(T("Can be renewed now."), 0.4, 0.85, 0.4)
+					end
+				end
 			elseif e.abklingzeit and e.cdEnde and e.cdEnde > jetzt then
 				GameTooltip:AddLine("Abklingzeit: noch " .. RestText(e.cdEnde - jetzt), 0.7, 0.7, 0.7)
 			elseif e.abklingzeit then
@@ -995,6 +1002,9 @@ do
 						-- fehlt: grün, wenn du ihn jetzt wirken kannst (genug Wut), sonst rot
 						farbe = Wirkbar(e) and GRUEN or ROT
 					elseif e.randWennBereit and cdRest > 0 and rest == 0 then farbe = ROT
+					-- 29 Dec 2026 (Andreas: no click while the buff runs): the time of the long buff hid the
+					-- 2 min cooldown. Red = still on cooldown, green = can be renewed now.
+					elseif e.dauerWechselt and rest > 0 then farbe = cdRest > 0 and ROT or GRUEN
 					elseif bereitRand then farbe = GRUEN
 					-- shield still on you, but a new one is possible again (Andreas, 17 Dec 2026)
 					elseif e.sperre and rest > 0 and cdRest == 0 then farbe = GRUEN end
@@ -1154,8 +1164,8 @@ end
 ---------------------------------------------------------------------------
 -- Hunter: three arcs and three icons in quadrant 1
 --   outer arc  = ammo: fills with the quiver, number in the gap = shots left
---                (green from half, yellow under half or no quiver,
---                 red under 200 or 15 %)
+--                (white from half, yellow under half or no quiver,
+--                 red under 200 or 15 %, see AmmoStatus)
 --   middle arc = aspect: colour of the active aspect, red and flashing without
 --   inner arc  = pet: fills with the pet's health, colour = happiness;
 --                red without a living pet (flashes in combat, with a warning)
@@ -1183,7 +1193,7 @@ do
 		munBogen = Bogen(160, 4) -- same thickness as every arc (8 Dec 2026)
 		aspBogen = Bogen(146, 4)
 		tierBogen = Bogen(132, 4)
-		munBogen.setup = function() return { 0.4, 0.85, 0.4 } end
+		munBogen.setup = function() return { 0.95, 0.95, 0.95 } end
 		tierBogen.setup = function() return Jaeger.Kann("tier") and { 0.4, 0.85, 0.4 } or nil end
 	end
 
@@ -1370,8 +1380,9 @@ do
 		local k = Jaeger.munition
 		if munition then
 			local st = munition
-			local r, g, b = 0.4, 0.85, 0.4
-			if st.count < 200 or st.ratio < 0.15 then r, g, b = 0.89, 0.29, 0.29
+			-- white (29 Dec 2026, Andreas): green looked the same as the pet's health
+			local r, g, b = 0.95, 0.95, 0.95
+			if st.low then r, g, b = 0.89, 0.29, 0.29
 			elseif st.ratio < 0.5 or st.quiverSlots == 0 then r, g, b = 0.95, 0.8, 0.2 end
 			Fuellen(munBogen, st.ratio, r, g, b, 1)
 			zahl:SetText(Kurz(st.count))
@@ -1388,7 +1399,7 @@ do
 				k.text:SetText(Kurz(st.count))
 				k.text:SetTextColor(r, g, b)
 			end
-			RandFarbe(k, not (st.count < 200 or st.ratio < 0.15))
+			RandFarbe(k, not st.low)
 			-- liquid (10 Dec 2026): the quiver fill in bronze, only below half
 			Fluessig(k, "munition", (st.ratio < 0.5) and (1 - st.ratio) or 0, 1, false)
 		else

@@ -1,5 +1,31 @@
 # Changelog
 
+## Version 0.4.15
+
+29 December 2026 / 29. Dezember 2026
+
+No new files: a /reload is enough.
+
+### English
+
+- Fixed: **Read Leyline (Skyborne) could not be renewed with a click on the icon** while its buff was still running. The icon now casts it the same way as the action bar. The round leyline arrow was changed in the same way.
+- While the buff runs, the border of the icon shows the cooldown: red = not yet, green = can be renewed now. The tooltip says how long it takes.
+- **Hunter: the ammo arc is white** instead of green, so it no longer looks like the health of your pet. Yellow and red stay.
+- **Hunter: "Ammo to carry" in the setup** now goes up to the size of your quiver (at least 10), and a line below says what your choice means. Without a quiver it no longer says "fill the quiver".
+- Hunter: with only a few stacks to carry, the arc no longer turns red after the first shot.
+- **The setup always lies on top.** While it is open, the rest of the screen is slightly dark and takes no clicks. In combat this goes away by itself. "Shopping list" closes the setup.
+
+### Deutsch
+
+Keine neuen Dateien: ein /reload reicht.
+
+- Behoben: **Read Leyline (Skyborne) ließ sich mit einem Klick auf das Icon nicht erneuern,** solange der Buff noch lief. Das Icon wirkt den Zauber jetzt so wie die Aktionsleiste. Der runde Leylinien-Pfeil ist genauso geändert.
+- Solange der Buff läuft, zeigt der Rand des Icons die Abklingzeit: rot = noch nicht, grün = kann jetzt erneuert werden. Der Tooltip sagt, wie lange es dauert.
+- **Jäger: Der Munitionsbogen ist weiß** statt grün und sieht damit nicht mehr aus wie die Gesundheit deines Begleiters. Gelb und Rot bleiben.
+- **Jäger: "Munition mitnehmen" im Setup** geht jetzt bis zur Größe deines Köchers (mindestens 10), und eine Zeile darunter sagt, was deine Wahl bedeutet. Ohne Köcher steht dort nicht mehr "Köcher füllen".
+- Jäger: Bei wenigen Stapeln wird der Bogen nicht mehr nach dem ersten Schuss rot.
+- **Das Setup liegt immer ganz oben.** Solange es offen ist, wird der Rest des Bildschirms leicht dunkel und nimmt keine Klicks an. Im Kampf verschwindet das von selbst. "Einkaufsliste" schließt das Setup.
+
 ## Version 0.4.14
 
 28 December 2026 / 28. Dezember 2026

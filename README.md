@@ -19,7 +19,7 @@ Squared Away draws arcs around your character, from 7 to 5 o'clock, open at the 
 | Warlock | Demon Skin, later Demon Armor (time left), demon (its health) |
 | Shaman | Weapon imbue (time left), Lightning Shield or Water Shield |
 | Night elf | Elune's Light while it runs |
-| Skyborne | Read Leyline: the regeneration while it runs, then the cooldown |
+| Skyborne | Read Leyline: the buff while it runs (border green = can be renewed now, red = on cooldown), then the cooldown |
 
 Arcs and icons follow one order: the class spell you learn first is the outer arc and icon slot 1, the next class spell comes next, and a race ability is always last (innermost arc, the slot after the class icons).
 
@@ -94,7 +94,7 @@ Open the settings with `/sqa`, a right-click on the minimap button, a right-clic
 - **Arcs:** show or hide, size (60 to 400), opacity, position ("Move the arc" closes the settings and opens a small box with "Center exactly", "Done" and "Cancel"), warning in the middle of the screen.
 - **Show in combat** and **Show in dungeons:** switch them off to hide arcs and icons there. The warnings in the middle of the screen still come.
 - **Icons:** a picture of your arcs with a switch next to every icon. It only shows what your character can use right now.
-- **Hunter:** aspect reminder, pet passive reminder, how much ammo to carry (0 = fill the quiver, or 1 to 10 stacks).
+- **Hunter:** aspect reminder, pet passive reminder, how much ammo to carry (0 = fill the quiver, or a number of stacks up to the size of your quiver).
 - **Shopping list:** open it at mailbox and auction house, open it at a vendor.
 - **Minimap button:** on or off (for all your characters).
 

@@ -1496,7 +1496,10 @@ do
 	for _, e in ipairs(Extra.Eintraege) do
 		KlickKnopf(e.knopf, function()
 			if e.spell then return e.spell end
-		end, "spell", "player", nil, e.varianten and not e.einzeln and function() return Extra.Auswahl(e) end or nil)
+		end, "spell", not e.dauerWechselt and "player" or nil, nil, e.varianten and not e.einzeln and function() return Extra.Auswahl(e) end or nil)
+		-- 29 Dec 2026 (Andreas: the action bar renewed Read Leyline while the buff ran, this icon did
+		-- not): cast it exactly like the action bar, by its ID and without a target
+		if e.dauerWechselt then knoepfe[#knoepfe].genau = true end
 		-- shaman imbues (21 Dec 2026): each icon casts its own imbue
 		for _, v in ipairs(e.einzeln and e.varianten or {}) do
 			KlickKnopf(v.knopf, function() return v.spell end, "spell", "player")
@@ -1532,7 +1535,7 @@ do
 					if name and not Geheim(name) then
 						-- the exact rank by its ID; without a known rank by name as before
 						local rangID, rang = Arc.HoechsterRang(id)
-						Setze(b, "spell1", rang and rangID or name)
+						Setze(b, "spell1", rang and rangID or k.genau and id or name)
 						b.itemName = rang and (name .. " (" .. (RANK or "Rang") .. " " .. rang .. ")") or name
 						b.zusatz = " wirken"
 					else
@@ -1806,6 +1809,37 @@ do
 		zu:SetScript("OnLeave", function(self) self.text:SetTextColor(0.6, 0.6, 0.6) end)
 		zu:SetScript("OnClick", function() w:Hide() end)
 		return w
+	end
+
+	-- 29 Dec 2026 (Andreas): the setup always lies on top and is modal: a dark sheet over the whole
+	-- screen takes every click beside it. In a fight the sheet goes away, so nothing is blocked.
+	local function Modal(w)
+		local sheet = CreateFrame("Frame", nil, UIParent)
+		sheet:SetAllPoints(UIParent)
+		sheet:SetFrameStrata("FULLSCREEN")
+		sheet:EnableMouse(true)
+		sheet:EnableMouseWheel(true)
+		sheet:SetScript("OnMouseWheel", function() end)
+		local dark = sheet:CreateTexture(nil, "BACKGROUND")
+		dark:SetAllPoints()
+		dark:SetColorTexture(0, 0, 0, 0.35)
+		sheet:Hide()
+		local function Put()
+			w:SetFrameStrata("FULLSCREEN")
+			w:SetFrameLevel(50)
+			w:SetToplevel(true)
+			w:Raise()
+			sheet:SetFrameLevel(math.max(1, w:GetFrameLevel() - 2))
+			sheet:SetShown(not InCombatLockdown())
+		end
+		w:HookScript("OnShow", Put)
+		w:HookScript("OnHide", function() sheet:Hide() end)
+		local ev = CreateFrame("Frame")
+		ev:RegisterEvent("PLAYER_REGEN_DISABLED")
+		ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+		ev:SetScript("OnEvent", function(_, e)
+			if e == "PLAYER_REGEN_DISABLED" then sheet:Hide() elseif w:IsShown() then Put() end
+		end)
 	end
 
 	local function Ueberschrift(w, text, y)
@@ -2472,10 +2506,32 @@ do
 		KSchalter(kJaeger, L["Flash \"Set your pet to Passive!\" in dungeons"],
 			function() return H.Shown("petpassive") end,
 			function(an) H.SetShown("petpassive", an) end, L["In a dungeon or raid: flashing warning while your pet is not on Passive, so it does not pull by mistake. Only out of combat."])
-		Zeile(kJaeger, Regler(fenster, L["Ammo to carry"], 0, 0, 250, 0, 10, 1,
+		-- below the slider: what the choice means with the quiver worn now (29 Dec 2026, Andreas)
+		local menge
+		local plaetze = H.AmmoPlace() or 0
+		local regler = Regler(fenster, L["Ammo to carry"], 0, 0, 250, 0, math.max(10, plaetze), 1,
 			function() return H.AmmoStacks() end,
 			function(v) H.SetAmmoStacks(v) end,
-			function(v) return v == 0 and L["fill the quiver"] or L["%d stacks"]:format(v) end, L["How much ammo a click on the ammo icon buys at a vendor: 0 fills the quiver, otherwise this many stacks."]), 48)
+			function(v)
+				local n, stapel, art = H.AmmoPlace()
+				if menge then
+					local muster = art == "bullet" and L["%d stacks (%d bullets)"] or L["%d stacks (%d arrows)"]
+					if not n then menge:SetText("")
+					elseif n == 0 then
+						local k = v == 0 and 2 or v
+						menge:SetText(L["No quiver, in your bags: %s"]:format(muster:format(k, k * stapel)))
+					else
+						local k = v == 0 and n or math.min(v, n)
+						menge:SetText((v > n and L["More does not fit into the quiver: %s"] or L["In the quiver: %s"]):format(muster:format(k, k * stapel)))
+					end
+				end
+				if v > 0 then return L["%d stacks"]:format(v) end
+				return n == 0 and L["%d stacks"]:format(2) or L["fill the quiver"]
+			end, L["How much ammo a click on the ammo icon buys at a vendor: 0 fills the quiver (without a quiver: two stacks), otherwise this many stacks."])
+		menge = regler:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+		menge:SetPoint("TOPLEFT", 0, -38)
+		regler:SetHeight(52)
+		Zeile(kJaeger, regler, 60)
 	end
 
 	---------------- tab 2, full width: icons ----------------
@@ -2734,6 +2790,7 @@ do
 	liste:SetPoint("LEFT", info, "RIGHT", 8, 0)
 	Tipp(liste, L["Shopping list"], L["Opens the shopping list: what to buy for your level and what you can sell."])
 	liste:SetScript("OnClick", function()
+		fenster:Hide() -- the setup is modal, the list would lie under it
 		if ns.ToggleShopping then ns.ToggleShopping() end
 	end)
 
@@ -2745,6 +2802,7 @@ do
 		Anordnen()
 		for _, e in ipairs(elemente) do e:Auffrischen() end
 	end)
+	Modal(fenster)
 
 	-----------------------------------------------------------------------
 	-- Minimap button: left-click arcs on/off, right-click settings,

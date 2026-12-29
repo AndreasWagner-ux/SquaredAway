@@ -263,7 +263,6 @@ SyncCast = function()
         b:RegisterForClicks("AnyUp", "AnyDown")
         b:RegisterForDrag("LeftButton")
         b:SetAttribute("type1", "spell")
-        b:SetAttribute("unit1", "player")
         b:SetAttribute("shift-type1", "none") -- Shift + drag moves the arrow
         local hl = b:CreateTexture(nil, "HIGHLIGHT")
         hl:SetTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
@@ -279,7 +278,9 @@ SyncCast = function()
             end)
         end
     end
-    if b.spell ~= spell then b.spell = spell; b:SetAttribute("spell1", spell) end
+    if b.spell ~= spell then b.spell = spell; b:SetAttribute("spell1", Kind().spell) end
+    -- by its ID and without a target, like the action bar: by name and on "player" the buff could
+    -- not be renewed while it ran (29 Dec 2026, Andreas)
     if b.x ~= x or b.y ~= y then
         b.x, b.y = x, y
         b:ClearAllPoints()
