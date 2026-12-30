@@ -214,8 +214,8 @@ end
 local function PaladinKann(key)
 	if not istPaladin then return false end
 	if key == "siegel" and db.letztesSiegel then return true end
-	if key == "aura" and (db.kenntAura or db.letzteAura) then return true end
-	if key == "segen" and (db.kenntSegen or db.letzterSegen) then return true end
+	if key == "aura" and db.letzteAura then return true end
+	if key == "segen" and db.letzterSegen then return true end
 	return PaladinErster(key) ~= nil
 end
 siegelBogen.setup = function() if not istPaladin then return false end return PaladinKann("siegel") and { 0.94, 0.62, 0.15 } or nil end
@@ -683,9 +683,12 @@ local function Zeichnen()
 	end
 	-- Siegel-Bogen: solange ein Siegel läuft (im Kampf auch leer als Spur)
 	-- Aura-Bogen: immer, solange eine Aura aktiv ist (rot nur im Kampf)
-	local zeigeSiegel = istPaladin and (db.ziehen or rest > 0 or ImKampf())
-	local auraFehlt = istPaladin and Fehlt(auraAktiv, db.kenntAura)
-	local zeigeAura = istPaladin and (db.ziehen or auraAktiv or ImKampf() or auraFehlt)
+	-- 30 Dec 2026 (Andreas): a new paladin was warned about an aura and a blessing he had not learned yet.
+	-- Only what is in the spellbook can be missing (before: remembered, and taken over from other characters).
+	local kannAura, kannSegen = PaladinKann("aura"), PaladinKann("segen")
+	local zeigeSiegel = istPaladin and (db.ziehen or rest > 0 or (ImKampf() and PaladinKann("siegel")))
+	local auraFehlt = istPaladin and Fehlt(auraAktiv, kannAura)
+	local zeigeAura = istPaladin and (db.ziehen or auraAktiv or (ImKampf() and kannAura) or auraFehlt)
 	-- Blinken: weich zwischen schwach und voll
 	local puls = 0.3 + 0.7 * math.abs(math.sin(GetTime() * 4))
 	local segenLaeuft = segenEnde and segenEnde > GetTime()
@@ -706,8 +709,8 @@ local function Zeichnen()
 		segenRest = segenEnde - GetTime()
 		if segenRest <= 0 then segenRest = 0; segenEnde = nil end
 	end
-	local segenFehlt = istPaladin and Fehlt(segenRest > 0, db.kenntSegen)
-	local zeigeSegen = istPaladin and (db.ziehen or segenRest > 0 or ImKampf() or segenFehlt)
+	local segenFehlt = istPaladin and Fehlt(segenRest > 0, kannSegen)
+	local zeigeSegen = istPaladin and (db.ziehen or segenRest > 0 or (ImKampf() and kannSegen) or segenFehlt)
 	if zeigeSegen and not f:IsShown() then f:Show() end
 	local sn = math.ceil(PUNKTE * segenRest / (segenDauer or SEGEN_DAUER))
 	local sr, sg, sb = 0.4, 0.85, 0.4
@@ -849,7 +852,7 @@ local function Zeichnen()
 	for _, t in ipairs(auraBogen) do
 		if not zeigeAura then t:SetVertexColor(0.25, 0.25, 0.25, A(0.35))
 		elseif auraAktiv then t:SetVertexColor(0.35, 0.6, 1, A(0.8))
-		elseif Fehlt(auraAktiv, db.kenntAura) then t:SetVertexColor(0.95, 0.2, 0.2, A(0.3 + 0.7 * math.abs(math.sin(GetTime() * 4))))
+		elseif auraFehlt then t:SetVertexColor(0.95, 0.2, 0.2, A(0.3 + 0.7 * math.abs(math.sin(GetTime() * 4))))
 		else t:SetVertexColor(0.85, 0.2, 0.2, A(0.6)) end
 	end
 
@@ -934,14 +937,12 @@ local function Nachpruefen(grund)
 		siegelEnde = nil
 	end
 	auraAktiv = aura and aura.name or nil
-	if auraAktiv then db.kenntAura = true end
 	Arc.BuffsGeprueft(true)
 	Vorrat.Buffs(liste)
 	Extra.Buffs(liste)
 	Jaeger.Buffs(liste)
 	if segen and segen.ende and segen.ende > 0 then
 		segenEnde = segen.ende
-		db.kenntSegen = true
 		segenDauer = (segen.dauer and segen.dauer > 0) and segen.dauer or SEGEN_DAUER
 		segenName = segen.name
 		segenSpell = segen.spell
@@ -1129,7 +1130,6 @@ ev:SetScript("OnEvent", function(self, event, a1, a2, a3)
 			end
 		elseif art == "aura" then
 			auraAktiv = name
-			db.kenntAura = true
 			auraSpell = spellID
 			auraIcon = nil
 			if C_Spell and C_Spell.GetSpellTexture then
@@ -1145,7 +1145,6 @@ ev:SetScript("OnEvent", function(self, event, a1, a2, a3)
 				if aufMich then
 					segenEnde = GetTime() + (segenDauer or SEGEN_DAUER)
 					segenName = name
-					db.kenntSegen = true
 					segenSpell = spellID
 					if C_Spell and C_Spell.GetSpellTexture then
 						local ok, t = pcall(C_Spell.GetSpellTexture, spellID)

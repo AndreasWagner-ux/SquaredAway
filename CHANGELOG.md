@@ -1,5 +1,21 @@
 # Changelog
 
+## Version 0.4.16
+
+30 December 2026 / 30. Dezember 2026
+
+No new files: a /reload is enough.
+
+### English
+
+- Fixed: **Paladin: a new paladin was told that aura and blessing are missing** although he had not learned either yet. Warnings, icons and red arcs for aura, blessing and seal now only appear once the spell is in your spellbook.
+
+### Deutsch
+
+Keine neuen Dateien: ein /reload reicht.
+
+- Behoben: **Paladin: Ein neuer Paladin bekam gemeldet, dass Aura und Segen fehlen,** obwohl er beides noch gar nicht gelernt hatte. Warnungen, Icons und rote Bögen für Aura, Segen und Siegel kommen jetzt erst, wenn der Zauber in deinem Zauberbuch steht.
+
 ## Version 0.4.15
 
 29 December 2026 / 29. Dezember 2026
