@@ -12,7 +12,7 @@
 --     empty to full; Blizzard's dark cooldown sweep is switched off on that button meanwhile
 --     (the seconds stay). At the end: one glint, and the sweep is back.
 --   * A ticker runs only while at least one potion is cooling down.
--- Switch: "Liquid in action bar potions" in the settings (SquaredAwayDB.leisteFluessigAus).
+-- Switch: "Liquid in action bar potions" in the settings (leisteFluessigAus, per character).
 -- License: GPL-3.0-or-later
 
 local _, ns = ...
@@ -31,7 +31,7 @@ local laufend = false
 local ticker
 
 local function Aus()
-	return SquaredAwayDB and SquaredAwayDB.leisteFluessigAus
+	return ns.kcDB and ns.kcDB.leisteFluessigAus
 end
 
 local function Slot(b)

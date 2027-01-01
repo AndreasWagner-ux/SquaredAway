@@ -1,5 +1,21 @@
 # Changelog
 
+## Version 0.4.17
+
+1 January 2027 / 1. Januar 2027
+
+No new files: a /reload is enough.
+
+### English
+
+- **The whole setup now counts for each character on its own.** New are the minimap button with its place, meters or yards, and the liquid in the action bars. Your settings so far are taken over for every character.
+
+### Deutsch
+
+Keine neuen Dateien: ein /reload reicht.
+
+- **Das ganze Setup gilt jetzt für jeden Charakter einzeln.** Neu dabei sind der Minimap-Button mit seinem Platz, Meter oder Yards und die Flüssigkeit in den Aktionsleisten. Deine bisherigen Einstellungen werden für jeden Charakter übernommen.
+
 ## Version 0.4.16
 
 30 December 2026 / 30. Dezember 2026

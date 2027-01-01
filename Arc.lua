@@ -986,7 +986,7 @@ ev:SetScript("OnEvent", function(self, event, a1, a2, a3)
 		SquaredAwayCharDB = SquaredAwayCharDB or {}
 		local C = SquaredAwayCharDB
 		local GEMEINSAM = { essenBuffs = true, essenBuffsV = true, wertBuffs = true, wertZauber = true,
-			extraDauer = true, extraBuff = true, extraErkannt = true, extraKugeln = true, steinEnchants = true, siegelDauern = true, minimapWinkel = true }
+			extraDauer = true, extraBuff = true, extraErkannt = true, extraKugeln = true, steinEnchants = true, siegelDauern = true }
 		C.arc = C.arc or {}
 		-- what a character remembers of its own (Andreas, 10 Dec 2026): never taken over from
 		-- the old shared settings, or a new character "last ate" another one's Westfall Stew
@@ -997,9 +997,8 @@ ev:SetScript("OnEvent", function(self, event, a1, a2, a3)
 			for k, v in pairs(SquaredAwayDB.arc) do
 				if not GEMEINSAM[k] and not ERINNERUNG[k] and C.arc[k] == nil then C.arc[k] = ns.Kopie(v) end
 			end
-			-- the minimap button is one setting for the whole account now
-			if SquaredAwayDB.minimapHidden == nil and SquaredAwayDB.arc.minimapAus then
-				SquaredAwayDB.minimapHidden = true
+			if ns.KontoUndChar().minimapHidden == nil and SquaredAwayDB.arc.minimapAus then
+				ns.KontoUndChar().minimapHidden = true
 			end
 			C.arcV = 1
 		end
@@ -1021,6 +1020,10 @@ ev:SetScript("OnEvent", function(self, event, a1, a2, a3)
 				end
 			end
 			C.arcV = 2
+		end
+		if C.arcV < 3 then -- 1 Jan 2027: the place of the minimap button belongs to the character
+			if C.arc.minimapWinkel == nil then C.arc.minimapWinkel = SquaredAwayDB.arc.minimapWinkel end
+			C.arcV = 3
 		end
 		db = ns.Geteilt(SquaredAwayDB.arc, C.arc, GEMEINSAM)
 		Arc.SetzeDB(db)
@@ -2284,7 +2287,7 @@ do
 	if Arc.Totem or Vorrat.mitWind then -- only they see a distance (totem, leyline arrow)
 		KSchalter(kBogen, L["Distance in metres, not yards"],
 			function() return ns.Meter() end,
-			function(an) SquaredAwayDB.units = an and "m" or "yd" end, L["The unit of all distances. Yards are the game's own unit."])
+			function(an) ns.KontoUndChar().units = an and "m" or "yd" end, L["The unit of all distances. Yards are the game's own unit."])
 	end
 	-- Move / Reset position / Reset icons in one row
 	local knopfReihe = CreateFrame("Frame", nil, fenster)
@@ -2402,20 +2405,20 @@ do
 		function(an) db.fluessigAus = (not an) or nil end, L["While the cooldown runs, the healing potion, mana potion and bandage icons fill up with liquid (red, blue, linen) from the bottom, with the seconds left on it. When it is full, the icon glints once. The windstone gets wind instead, which calms down. In the lower left, race abilities fill up the same way in their arc colour, buffs drain at the very end, and the hunter's pet and quiver show their level."])
 	-- 13 Dec 2026 (Andreas): potions, elixirs and flasks in the action bars fill up too
 	KSchalter(kHinweis, L["Liquid in action bar potions"],
-		function() return not (SquaredAwayDB and SquaredAwayDB.leisteFluessigAus) end,
+		function() return not ns.KontoUndChar().leisteFluessigAus end,
 		function(an)
-			SquaredAwayDB.leisteFluessigAus = (not an) or nil
+			ns.KontoUndChar().leisteFluessigAus = (not an) or nil
 			if ns.LeisteFluessig then ns.LeisteFluessig.Aktualisieren() end
 		end, L["Potions, elixirs and flasks in your action bars fill up with liquid in their own colour while their cooldown runs. When it is full, the icon glints once."])
 	-- the hunter uses the minimap button from Core.lua (arrow or rifle icon)
 	KSchalter(kHinweis, L["Minimap button"],
 		function()
 			if istJaeger and ns.Hunter then return not ns.Hunter.MinimapHidden() end
-			return not (SquaredAwayDB and SquaredAwayDB.minimapHidden)
+			return not ns.KontoUndChar().minimapHidden
 		end,
 		function(an)
 			if istJaeger and ns.Hunter then ns.Hunter.SetMinimapHidden(not an); return end
-			SquaredAwayDB.minimapHidden = (not an) or nil; if ns.ArcMinimap then ns.ArcMinimap() end
+			ns.KontoUndChar().minimapHidden = (not an) or nil; if ns.ArcMinimap then ns.ArcMinimap() end
 		end, L["The round button at the minimap. Left-click shows or hides the arcs, right-click opens these settings."])
 
 	---------------- right column ----------------
@@ -2814,7 +2817,7 @@ do
 		local r = (Minimap:GetWidth() / 2) + 5
 		mm:ClearAllPoints()
 		mm:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * r, math.sin(a) * r)
-		mm:SetShown(not SquaredAwayDB.minimapHidden)
+		mm:SetShown(not ns.KontoUndChar().minimapHidden)
 	end
 	function ns.ArcMinimap()
 		if not db or not Minimap then return end

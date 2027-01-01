@@ -510,7 +510,7 @@ Arc.Test = Test
 Arc.Geheim = Geheim
 -- metres or yards (20 Dec 2026): your choice here, otherwise what you chose in Fieldkit or Where to Train?
 function ns.Meter()
-	local u = SquaredAwayDB and SquaredAwayDB.units
+	local u = ns.kcDB and ns.kcDB.units
 	if not u and type(FieldkitDB) == "table" and type(FieldkitDB.settings) == "table" then u = FieldkitDB.settings.units end
 	if not u and type(WhereToTrainDB) == "table" and type(WhereToTrainDB.settings) == "table" then u = WhereToTrainDB.settings.units end
 	return u == "m"

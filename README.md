@@ -96,13 +96,13 @@ Open the settings with `/sqa`, a right-click on the minimap button, a right-clic
 - **Icons:** a picture of your arcs with a switch next to every icon. It only shows what your character can use right now.
 - **Hunter:** aspect reminder, pet passive reminder, how much ammo to carry (0 = fill the quiver, or a number of stacks up to the size of your quiver).
 - **Shopping list:** open it at mailbox and auction house, open it at a vendor.
-- **Minimap button:** on or off (for all your characters).
+- **Minimap button:** on or off.
 
 Every control has a tooltip. The **Info** button (or `/sqa info`) opens a window that explains every icon and colour.
 
 **Blue dot at 5 o'clock:** a small dot at the end of the arc. Left-click hides the arcs (not in combat), right-click opens the settings.
 
-**Saved per character:** arc size and position, icon switches and places, warnings, hunter reminders, ammo stacks and the shopping list. Learned items and the minimap button are shared by your whole account. After updating from 0.30.0 or older, restart the game once (not just `/reload`), because a new saved file per character was added.
+**Saved per character:** arc size and position, icon switches and places, warnings, hunter reminders, ammo stacks, the shopping list, the minimap button, meters or yards and the liquid in the action bars. Learned items are shared by your whole account. After updating from 0.30.0 or older, restart the game once (not just `/reload`), because a new saved file per character was added.
 
 ## Shopping list
 

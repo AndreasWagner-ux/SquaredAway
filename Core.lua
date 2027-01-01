@@ -49,8 +49,8 @@ local isHunter = false
 
 -----------------------------------------------------------------------------
 -- Saved data (Andreas, 3 Dec 2026): settings per character, learned game data
--- and the minimap button for the whole account.
---   SquaredAwayDB      (account):   items, learned buff data, minimap button
+-- for the whole account. 1 Jan 2027: the last switches too (minimap button, metres, liquid in the action bars).
+--   SquaredAwayDB      (account):   items, learned buff data
 --   SquaredAwayCharDB  (character): everything else, see the lists below
 -- ns.Geteilt(konto, char, gemeinsam) gives one table that sends the keys in
 -- "gemeinsam" to the account table and every other key to the character table,
@@ -97,8 +97,13 @@ function ns.KontoUndChar()
         end
         C.coreV = 1
     end
-    ns.kcDB = ns.Geteilt(K, C.core, { items = true, dataVersion = true, minimapHidden = true,
-        minimapAngle = true, stoneDefault = true, arc = true })
+    if C.coreV < 2 then
+        for _, k in ipairs({ "minimapHidden", "minimapAngle", "units", "leisteFluessigAus" }) do
+            if C.core[k] == nil then C.core[k] = K[k] end
+        end
+        C.coreV = 2
+    end
+    ns.kcDB = ns.Geteilt(K, C.core, { items = true, dataVersion = true, stoneDefault = true, arc = true })
     return ns.kcDB
 end
 
